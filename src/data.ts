@@ -142,7 +142,7 @@ export const recipes: Recipe[] = [
       "Heat oil to 165°C / 330°F. Fry the chicken in batches for 8 minutes, until pale gold. Drain on a rack, never paper.",
       "Raise the oil to 190°C / 375°F. Fry each batch a second time for 3–4 minutes until deeply crisp. This is what keeps it crunchy under sauce.",
       "Simmer gochujang, honey, soy, and garlic for 2 minutes until glossy. Toss the chicken in the sauce off the heat.",
-      "Finish with sesame and scallions. Serve immediately — this one does not wait for anyone.",
+      "Finish with sesame and scallions. Serve immediately. This one does not wait for anyone.",
     ],
   },
   {
@@ -153,7 +153,7 @@ export const recipes: Recipe[] = [
     cookMin: 10,
     difficulty: "Medium",
     cuisine: "Chinese (Shaanxi)",
-    note: "Rest the dough at least 40 minutes. The slap against the counter is what stretches it — don't be shy.",
+    note: "Rest the dough at least 40 minutes. The slap against the counter is what stretches it. Don't be shy.",
     ingredients: [
       { qty: 300, unit: "g", item: "bread flour", aisle: "Pantry" },
       { qty: 160, unit: "ml", item: "warm water", aisle: "Pantry" },
@@ -170,7 +170,7 @@ export const recipes: Recipe[] = [
       "Divide into 6 pieces, roll into logs, oil generously, rest 15 more minutes.",
       "Flatten each log, press a line down the middle with a chopstick, then slap and stretch against the counter until it's arm's length.",
       "Boil 2 minutes. Drop the bok choy in for the last 30 seconds. Drain, reserving a splash of water.",
-      "Pile chili flakes and garlic on the noodles. Heat oil until it shimmers and pour over — it should sizzle loudly.",
+      "Pile chili flakes and garlic on the noodles. Heat oil until it shimmers and pour over. It should sizzle loudly.",
       "Add black vinegar, scallions, and a splash of noodle water. Toss hard and eat standing up.",
     ],
   },
@@ -198,7 +198,7 @@ export const recipes: Recipe[] = [
     steps: [
       "Whisk flour, baking powder, sugar, and a pinch of salt.",
       "Whisk eggs, coconut milk, ube halaya, melted butter, and ube extract until smooth.",
-      "Fold wet into dry until just combined. Lumps are fine — overmixing makes rubber.",
+      "Fold wet into dry until just combined. Lumps are fine. Overmixing makes rubber.",
       "Cook on a buttered nonstick pan over medium-low, 2 minutes a side. Low and slow keeps the purple vivid.",
       "Stack, drizzle with coconut cream, and finish with toasted coconut.",
     ],
@@ -241,7 +241,7 @@ export const videos: Video[] = [
     poster: "/media/kfc.jpg",
     creatorId: "c-maya",
     caption:
-      "Gochujang glazed Korean fried chicken — double-fried, sticky, and loud. My grandma's sauce ratio is in the recipe card. 🍗🔥",
+      "Gochujang glazed Korean fried chicken, double-fried, sticky, and loud. My grandma's sauce ratio is in the recipe card. 🍗🔥",
     tags: ["#koreanfood", "#friedchicken", "#gochujang"],
     cuisine: "Korean",
     diets: [],
@@ -254,7 +254,7 @@ export const videos: Video[] = [
     shares: 8900,
     views: 1240000,
     duration: 48,
-    sound: "Seoul Night Drive — Juno",
+    sound: "Seoul Night Drive · Juno",
     locationLabel: "Sunset Park, Brooklyn",
     posted: "2d",
     recipeId: "r-kfc",
@@ -265,7 +265,7 @@ export const videos: Video[] = [
     poster: "/media/noodles.jpg",
     creatorId: "c-danny",
     caption:
-      "Hand-pulled biang biang noodles with a 3-ingredient chili oil. Slap them on the counter — that's the whole technique.",
+      "Hand-pulled biang biang noodles with a 3-ingredient chili oil. Slap them on the counter. That's the whole technique.",
     tags: ["#xianfood", "#chilioil", "#noodles"],
     cuisine: "Chinese",
     diets: ["Vegetarian", "Dairy-free"],
@@ -278,7 +278,7 @@ export const videos: Video[] = [
     shares: 5400,
     views: 812000,
     duration: 61,
-    sound: "Counter Slap Mix — Danny Z",
+    sound: "Counter Slap Mix · Danny Z",
     locationLabel: "Chinatown, Manhattan",
     posted: "4d",
     recipeId: "r-noodles",
@@ -289,7 +289,7 @@ export const videos: Video[] = [
     poster: "/media/birria.jpg",
     creatorId: "c-lola",
     caption:
-      "I waited 40 minutes in line for this birria. Worth it? The consommé says yes. Honest review — nobody paid me, I paid $18.",
+      "I waited 40 minutes in line for this birria. Worth it? The consommé says yes. Honest review. Nobody paid me. I paid $18.",
     tags: ["#birria", "#honestreview", "#nyceats"],
     cuisine: "Mexican",
     diets: ["Halal"],
@@ -302,7 +302,7 @@ export const videos: Video[] = [
     shares: 2300,
     views: 486000,
     duration: 72,
-    sound: "Original audio — tia.lola",
+    sound: "Original audio · tia.lola",
     locationLabel: "Williamsburg, Brooklyn",
     posted: "1d",
     rating: 4.8,
@@ -327,7 +327,7 @@ export const videos: Video[] = [
     shares: 12400,
     views: 3100000,
     duration: 95,
-    sound: "Comal & Fire — campo recordings",
+    sound: "Comal & Fire · campo recordings",
     locationLabel: "Oaxaca, Mexico",
     posted: "1w",
     cultureId: "cu-oaxaca",
@@ -350,7 +350,7 @@ export const videos: Video[] = [
     shares: 9900,
     views: 2380000,
     duration: 88,
-    sound: "Sunday Kitchen — The Deacons",
+    sound: "Sunday Kitchen · The Deacons",
     locationLabel: "Bed-Stuy, Brooklyn",
     posted: "3d",
     cultureId: "cu-soul",
@@ -362,7 +362,7 @@ export const videos: Video[] = [
     poster: "/media/ube.jpg",
     creatorId: "c-kayla",
     caption:
-      "Ube coconut pancakes — stacked, drizzled, and dangerously purple. Ube halaya in the batter is the difference. Recipe card below.",
+      "Ube coconut pancakes, stacked, drizzled, and dangerously purple. Ube halaya in the batter is the difference. Recipe card below.",
     tags: ["#ube", "#filipinofood", "#pancakes", "#baking"],
     cuisine: "Filipino",
     diets: ["Vegetarian"],
@@ -375,7 +375,7 @@ export const videos: Video[] = [
     shares: 4100,
     views: 690000,
     duration: 42,
-    sound: "Soft Morning — yuzu",
+    sound: "Soft Morning · yuzu",
     locationLabel: "Jersey City, NJ",
     posted: "5d",
     recipeId: "r-ube",
@@ -397,7 +397,7 @@ export const videos: Video[] = [
     shares: 7600,
     views: 1040000,
     duration: 64,
-    sound: "Original audio — knifework.tom",
+    sound: "Original audio · knifework.tom",
     locationLabel: "Astoria, Queens",
     posted: "2w",
     tutorialId: "t-claw",
@@ -420,7 +420,7 @@ export const videos: Video[] = [
     shares: 1500,
     views: 412000,
     duration: 56,
-    sound: "Griddle Hiss — Sal M",
+    sound: "Griddle Hiss · Sal M",
     locationLabel: "Hoboken, NJ",
     posted: "6d",
     rating: 4.6,
@@ -445,7 +445,7 @@ export const videos: Video[] = [
     shares: 2100,
     views: 198000,
     duration: 39,
-    sound: "Meeker Ave Nights — lo-fi",
+    sound: "Meeker Ave Nights · lo-fi",
     locationLabel: "Williamsburg, Brooklyn",
     posted: "3d",
     spotId: "s-truck",
@@ -468,7 +468,7 @@ export const videos: Video[] = [
     shares: 1800,
     views: 264000,
     duration: 51,
-    sound: "Late Bowl — Kenji",
+    sound: "Late Bowl · Kenji",
     locationLabel: "Lower East Side, Manhattan",
     posted: "1w",
     spotId: "s-ramen",
@@ -490,7 +490,7 @@ export const videos: Video[] = [
     shares: 9300,
     views: 1480000,
     duration: 34,
-    sound: "Original audio — knifework.tom",
+    sound: "Original audio · knifework.tom",
     locationLabel: "Astoria, Queens",
     posted: "2w",
     tutorialId: "t-sharpen",
@@ -512,7 +512,7 @@ export const videos: Video[] = [
     shares: 3200,
     views: 388000,
     duration: 22,
-    sound: "Kitchen Clock — lo-fi",
+    sound: "Kitchen Clock · lo-fi",
     locationLabel: "Jersey City, NJ",
     posted: "6d",
   },
@@ -533,7 +533,7 @@ export const videos: Video[] = [
     shares: 2400,
     views: 246000,
     duration: 28,
-    sound: "Original audio — tia.lola",
+    sound: "Original audio · tia.lola",
     locationLabel: "Queens, NY",
     posted: "1w",
   },
@@ -554,7 +554,7 @@ export const videos: Video[] = [
     shares: 6100,
     views: 920000,
     duration: 120,
-    sound: "Butter Block — Kayla Uy",
+    sound: "Butter Block · Kayla Uy",
     locationLabel: "Jersey City, NJ",
     posted: "2w",
     tutorialId: "t-laminate",
@@ -576,7 +576,7 @@ export const videos: Video[] = [
     shares: 4900,
     views: 610000,
     duration: 132,
-    sound: "Original audio — chef.andre",
+    sound: "Original audio · chef.andre",
     locationLabel: "Bed-Stuy, Brooklyn",
     posted: "3w",
     tutorialId: "t-sauces",
@@ -598,7 +598,7 @@ export const videos: Video[] = [
     shares: 3600,
     views: 380000,
     duration: 45,
-    sound: "Original audio — knifework.tom",
+    sound: "Original audio · knifework.tom",
     locationLabel: "Astoria, Queens",
     posted: "1w",
     productId: "p-knife",
@@ -621,7 +621,7 @@ export const videos: Video[] = [
     shares: 1800,
     views: 302000,
     duration: 58,
-    sound: "Original audio — dannynoods",
+    sound: "Original audio · dannynoods",
     locationLabel: "Chinatown, Manhattan",
     posted: "5d",
     productId: "p-chili",
@@ -644,7 +644,7 @@ export const videos: Video[] = [
     shares: 5200,
     views: 720000,
     duration: 46,
-    sound: "One Pan, One Problem — Sal M",
+    sound: "One Pan, One Problem · Sal M",
     locationLabel: "Hoboken, NJ",
     posted: "2d",
     challengeId: "ch-onepan",
@@ -920,7 +920,7 @@ export const cultures: Culture[] = [
     country: "Mexico",
     region: "Oaxaca",
     blurb:
-      "Seven moles, nixtamalized corn, and a comal in every kitchen. Tlayuda is the everyday meal — crisp tortilla, black beans, quesillo, and whatever the market had that morning.",
+      "Seven moles, nixtamalized corn, and a comal in every kitchen. Tlayuda is the everyday meal, crisp tortilla, black beans, quesillo, and whatever the market had that morning.",
     cover: "/media/tlayuda.jpg",
     creatorId: "c-ines",
     dishes: ["Tlayuda", "Mole negro", "Memela", "Café de olla"],
@@ -953,7 +953,7 @@ export const cultures: Culture[] = [
     country: "China",
     region: "Shaanxi",
     blurb:
-      "Biang biang noodles are named for the sound they make hitting the counter. Cumin, chili oil, black vinegar — Muslim-Chinese street food from the Silk Road's eastern end.",
+      "Biang biang noodles are named for the sound they make hitting the counter. Cumin, chili oil, black vinegar, Muslim-Chinese street food from the Silk Road's eastern end.",
     cover: "/media/noodles.jpg",
     creatorId: "c-danny",
     dishes: ["Biang biang", "Cumin lamb", "Liangpi"],
@@ -975,7 +975,7 @@ export const cultures: Culture[] = [
     country: "Philippines",
     region: "Manila",
     blurb:
-      "The afternoon meal between meals: ube, coconut, and pan de sal. Purple is not a gimmick — it's halaya, and it's been on the table for generations.",
+      "The afternoon meal between meals: ube, coconut, and pan de sal. Purple is not a gimmick. It's halaya, and it's been on the table for generations.",
     cover: "/media/ube.jpg",
     creatorId: "c-kayla",
     dishes: ["Ube pancakes", "Pan de sal", "Halo-halo"],
@@ -1200,8 +1200,28 @@ export const trendingSearches = [
   "open now",
 ];
 
+/**
+ * Real people who signed up are not in the seed list, so the feed registers
+ * them here before rendering and every creator lookup resolves to them.
+ */
+const registeredCreators = new Map<string, Creator>();
+
+export function hasRegisteredCreator(id: string | undefined): boolean {
+  return Boolean(id && registeredCreators.has(id));
+}
+
+export function registerCreators(list: Creator[]): void {
+  for (const creator of list) {
+    if (creator.id) registeredCreators.set(creator.id, creator);
+  }
+}
+
 export function creatorById(id: string | undefined): Creator {
-  return creators.find((c) => c.id === id) ?? creators[0];
+  return (
+    (id ? registeredCreators.get(id) : undefined) ??
+    creators.find((c) => c.id === id) ??
+    creators[0]
+  );
 }
 
 export function videoById(id: string | undefined): Video | undefined {

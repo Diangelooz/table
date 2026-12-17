@@ -5,6 +5,7 @@ import { useStore } from "../store";
 import type { Spot } from "../types";
 import { Avatar, Chip, Icon, Sheet, Stars } from "../ui";
 import { priceLabel } from "../utils";
+import { distanceLabel } from "../units";
 import { LocationSheet } from "../sheets";
 
 const cuisineFilters = ["Korean", "Chinese", "Mexican", "American", "Japanese", "Soul Food"];
@@ -21,7 +22,8 @@ const streets = [
 ];
 
 export default function Spots({ focusId }: { focusId?: string }) {
-  const { savedSpots, toggleSpot, location, setRadius, toast } = useStore();
+  const { savedSpots, toggleSpot, location, setRadius, toast, prefs } = useStore();
+  const distanceUnit = prefs.units.distance;
   const [view, setView] = useState<"map" | "list">("map");
   const [q, setQ] = useState("");
   const [openOnly, setOpenOnly] = useState(false);
@@ -91,7 +93,7 @@ export default function Spots({ focusId }: { focusId?: string }) {
         <button className="spots-title-row" onClick={() => setLocOpen(true)}>
           <h1>Local Spots</h1>
           <span className="loc-line">
-            <Icon name="pin" size={13} /> {location.label} · within {maxKm} km
+            <Icon name="pin" size={13} /> {location.label} · within {distanceLabel(maxKm, distanceUnit)}
           </span>
         </button>
         <label className="search">
@@ -169,10 +171,10 @@ export default function Spots({ focusId }: { focusId?: string }) {
                 ))}
 
                 <div className="map-controls">
-                  <button onClick={() => toast("Zoom in — 0.5 km grid")} aria-label="Zoom in">
+                  <button onClick={() => toast(`Zoom in, ${distanceLabel(0.5, distanceUnit)} grid`)} aria-label="Zoom in">
                     +
                   </button>
-                  <button onClick={() => toast("Zoom out — 10 km grid")} aria-label="Zoom out">
+                  <button onClick={() => toast(`Zoom out, ${distanceLabel(10, distanceUnit)} grid`)} aria-label="Zoom out">
                     −
                   </button>
                   <button className="locate" onClick={() => toast("Centered on your location")} aria-label="My location">
@@ -189,7 +191,7 @@ export default function Spots({ focusId }: { focusId?: string }) {
                     <div className="map-preview-body">
                       <strong>{pin.name}</strong>
                       <span className="muted small">
-                        {pin.cuisine} · {priceLabel(pin.price)} · {pin.distanceKm} km
+                        {pin.cuisine} · {priceLabel(pin.price)} · {distanceLabel(pin.distanceKm, distanceUnit)}
                       </span>
                       <span className="map-preview-row">
                         <Stars value={pin.rating} count={pin.reviews} />
@@ -215,7 +217,7 @@ export default function Spots({ focusId }: { focusId?: string }) {
                   </div>
                 )}
 
-                <button className="map-search-area" onClick={() => toast(`Searching this area — ${filtered.length} spots`)}>
+                <button className="map-search-area" onClick={() => toast(`Searching this area, ${filtered.length} spots`)}>
                   Search this area
                 </button>
               </div>
@@ -257,7 +259,7 @@ export default function Spots({ focusId }: { focusId?: string }) {
                   <Icon name="pin" size={24} />
                 </span>
                 <h3>No spots match</h3>
-                <p>Try widening the distance or clearing a filter.</p>
+                <p>Widen the distance or clear a filter.</p>
                 <button
                   className="btn btn-ghost"
                   onClick={() => {
@@ -285,7 +287,7 @@ export default function Spots({ focusId }: { focusId?: string }) {
                   </span>
                   <span className="spot-mini-row">
                     <Stars value={s.rating} count={s.reviews} />
-                    <span className="muted small">{s.distanceKm} km</span>
+                    <span className="muted small">{distanceLabel(s.distanceKm, distanceUnit)}</span>
                   </span>
                   <span className="spot-tags">
                     {s.tags.slice(0, 2).map((t) => (
@@ -331,7 +333,7 @@ export default function Spots({ focusId }: { focusId?: string }) {
           <div className="filter-block">
             <div className="filter-label">
               <h4>Distance</h4>
-              <span>{maxKm} km</span>
+              <span>{distanceLabel(maxKm, distanceUnit)}</span>
             </div>
             <input
               type="range"
@@ -347,8 +349,8 @@ export default function Spots({ focusId }: { focusId?: string }) {
               aria-label="Maximum distance"
             />
             <div className="range-ends">
-              <span>1 km</span>
-              <span>10 km</span>
+              <span>{distanceLabel(1, distanceUnit)}</span>
+              <span>{distanceLabel(10, distanceUnit)}</span>
             </div>
           </div>
 
@@ -390,7 +392,6 @@ export default function Spots({ focusId }: { focusId?: string }) {
             <label className="switch-row">
               <span>
                 <strong>Open now</strong>
-                <span className="muted small">Uses the spot's posted hours</span>
               </span>
               <input type="checkbox" checked={openOnly} onChange={(e) => setOpenOnly(e.target.checked)} />
               <span className="switch" />
@@ -422,11 +423,12 @@ export default function Spots({ focusId }: { focusId?: string }) {
 }
 
 function SpotCard({ spot, saved, onOpen, onSave }: { spot: Spot; saved: boolean; onOpen: () => void; onSave: () => void }) {
+  const { prefs } = useStore();
   return (
     <div className="spot-card">
       <button className="spot-card-img" onClick={onOpen}>
         <img src={spot.photo} alt="" />
-        <span className="spot-card-distance">{spot.distanceKm} km</span>
+        <span className="spot-card-distance">{distanceLabel(spot.distanceKm, prefs.units.distance)}</span>
         <span className={`spot-card-open ${spot.openNow ? "open" : "closed"}`}>{spot.openNow ? "Open now" : "Closed"}</span>
       </button>
       <div className="spot-card-body">
@@ -459,7 +461,7 @@ function SpotDetail({
   saved: boolean;
   onSave: () => void;
 }) {
-  const { toast, following, toggleFollow } = useStore();
+  const { toast, following, toggleFollow, prefs } = useStore();
   if (!spot) return null;
 
   const spotVideos = videos.filter((v) => v.spotId === spot.id);
@@ -483,7 +485,7 @@ function SpotDetail({
               <Stars value={spot.rating} count={spot.reviews} />
               <span>{priceLabel(spot.price)}</span>
               <span className={spot.openNow ? "open" : "closed"}>{spot.openNow ? "Open now" : "Closed"}</span>
-              <span>{spot.distanceKm} km</span>
+              <span>{distanceLabel(spot.distanceKm, prefs.units.distance)}</span>
             </div>
           </div>
         </div>
@@ -493,7 +495,9 @@ function SpotDetail({
             <Icon name="pin" size={17} />
             <div>
               <strong>{spot.address}</strong>
-              <span className="muted small">Brooklyn, NY · {spot.distanceKm} km away</span>
+              <span className="muted small">
+                Brooklyn, NY · {distanceLabel(spot.distanceKm, prefs.units.distance)} away
+              </span>
             </div>
           </div>
           <div className="info-row">
@@ -552,7 +556,7 @@ function SpotDetail({
             </>
           )}
 
-          <button className="report-link" onClick={() => toast("Report sent — listings are checked within 48 hours")}>
+          <button className="report-link" onClick={() => toast("Report sent")}>
             <Icon name="flame" size={13} /> Report outdated hours or closed location
           </button>
         </div>

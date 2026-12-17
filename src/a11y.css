@@ -1,0 +1,120 @@
+/*
+ * Accessibility pass for the phone.
+ *
+ * Loaded after styles.css, so an equal selector here wins. Nothing in this
+ * file changes a colour or a layout; it only raises small text, widens tap
+ * areas and gives the keyboard a clear ring.
+ */
+
+/* ---------------------------------------------------- readable small copy */
+
+/* Fine print is the smallest body text in the app. 11px is too small on a
+   phone held at arm's length. */
+.fine-print {
+  font-size: 12px;
+}
+
+/* Bottom nav labels. Shorter than the feed tabs, so 11px is the ceiling that
+   still fits "Local" and "Create". */
+.nav-item,
+.nav-item small {
+  font-size: 11px;
+}
+
+/* Counts under the feed action buttons. */
+.rail-btn {
+  font-size: 11px;
+}
+
+/* Labels under the share grid icons. */
+.share-target {
+  font-size: 11.5px;
+}
+
+/* Follow / Mute pills on a profile. */
+.profile-actions .btn {
+  font-size: 12px;
+}
+
+/* ------------------------------------------------------- bigger tap areas */
+
+/* The circle stays 36px, the finger gets 44px. */
+.icon-btn::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+}
+
+/* Same trick for the glass circle buttons. Three of them sit in a corner and
+   are already positioned absolute, so leave those alone. */
+.glass-btn:not(.product-back):not(.culture-back):not(.spot-detail-close) {
+  position: relative;
+}
+
+.glass-btn:not(.product-back):not(.culture-back):not(.spot-detail-close)::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+}
+
+/* The feed tabs sit in a thin bar. Extend the hit area downward instead of
+   making the bar taller, and keep the sides clear so tabs do not steal taps. */
+.feed-tabs button {
+  position: relative;
+}
+
+.feed-tabs button::before {
+  content: "";
+  position: absolute;
+  inset: -8px 0;
+}
+
+/* Rows and menu items were close to 44px already. This locks them in. */
+.list-row,
+.profile-menu button[role="menuitem"] {
+  min-height: 44px;
+}
+
+/* The Undo label is small text inside a pill. Grow the touch box, keep the
+   pill the same size. */
+.toast-action {
+  display: inline-flex;
+  align-items: center;
+  padding: 10px 6px;
+  margin: -10px -6px;
+}
+
+/* ---------------------------------------------------------- focus visible */
+
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+summary:focus-visible,
+[role="button"]:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid #ffb066;
+  outline-offset: 2px;
+}
+
+/* A full-screen backdrop is a close target, not something to point at. */
+.sheet-backdrop:focus-visible,
+.profile-menu-backdrop:focus-visible {
+  outline: none;
+}
+
+/* ------------------------------------------------------- reduced motion */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

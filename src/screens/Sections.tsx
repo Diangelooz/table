@@ -13,6 +13,7 @@ import {
 } from "../data";
 import { goBack, navigate } from "../router";
 import { useStore } from "../store";
+import { distanceLabel } from "../units";
 import type { Hack } from "../types";
 import { Avatar, Chip, EmptyState, Icon, ScreenHeader, Sheet, Stars, Verified } from "../ui";
 import type { IconName } from "../ui";
@@ -47,7 +48,7 @@ export function SectionScreen({ section }: { section: string }) {
         {section === "culture" && <CultureSection />}
         {section === "shop" && <ShopSection />}
         {!["recipes", "reviews", "tutorials", "challenges", "hacks", "culture", "shop"].includes(section) && (
-          <EmptyState title="Nothing here yet" body="This section is still being plated." />
+          <EmptyState title="Nothing here yet" />
         )}
       </div>
     </div>
@@ -120,15 +121,14 @@ function RecipesSection() {
 
       <div className="info-banner">
         <Icon name="sparkle" size={18} />
-        <p>
-          Every recipe video can generate a grocery list. Save two recipes and TABLE merges the aisles for you.
-        </p>
+        <p>Save recipes to build one grocery list.</p>
       </div>
     </>
   );
 }
 
 function ReviewsSection() {
+  const { prefs } = useStore();
   const [sort, setSort] = useState<"honest" | "rating">("honest");
   const reviews = videos
     .filter((v) => v.kind === "review")
@@ -215,7 +215,7 @@ function ReviewsSection() {
               <span className="rank-body">
                 <strong>{s.name}</strong>
                 <span className="muted small">
-                  {s.cuisine} · {priceLabel(s.price)} · {s.distanceKm} km
+                  {s.cuisine} · {priceLabel(s.price)} · {distanceLabel(s.distanceKm, prefs.units.distance)}
                 </span>
               </span>
               <Stars value={s.rating} count={s.reviews} />
@@ -281,7 +281,7 @@ function TutorialsSection() {
 
       <div className="info-banner">
         <Icon name="chart" size={18} />
-        <p>Finish a tutorial and it gets marked complete. Your profile tracks the techniques you've learned.</p>
+        <p>Completed tutorials show on your profile.</p>
       </div>
     </>
   );
@@ -300,9 +300,7 @@ function ChallengesSection() {
       <div className="challenge-hero">
         <span className="eyebrow">This week on TABLE</span>
         <h2>Cook it, film it, beat the feed.</h2>
-        <p className="muted small">
-          Three live challenges. Winners get featured on For You and a cash prize. One entry per challenge per week.
-        </p>
+        <p className="muted small">Cash prizes, featured on For You. One entry a week.</p>
       </div>
 
       {challenges.map((c) => {
@@ -358,7 +356,7 @@ function ChallengesSection() {
                   className={`btn ${isJoined ? "btn-ghost" : "btn-primary"}`}
                   onClick={() => {
                     toggleJoin(c.id);
-                    toast(isJoined ? `Left ${c.hashtag}` : `Joined ${c.hashtag} — submit by ${c.ends}`);
+                    toast(isJoined ? `Left ${c.hashtag}` : `Joined ${c.hashtag}, submit by ${c.ends}`);
                   }}
                 >
                   <Icon name="flame" size={16} filled={isJoined} /> {isJoined ? "Joined" : "Join challenge"}
@@ -373,11 +371,7 @@ function ChallengesSection() {
                   <Icon name="camera" size={16} /> Submit entry
                 </button>
               </div>
-              <p className="fine-print">
-                {isJoined
-                  ? `You're in. ${count} of 1 weekly entries used.`
-                  : "Joining adds the hashtag to your Create screen and tracks your entry."}
-              </p>
+              {isJoined && <p className="fine-print">{count} of 1 entry used this week.</p>}
             </div>
           </article>
         );
@@ -389,7 +383,7 @@ function ChallengesSection() {
             <div className="submit-drop">
               <Icon name="camera" size={26} />
               <strong>Pick a video from this week</strong>
-              <span className="muted small">Entries must be new, filmed after the challenge opened.</span>
+              <span className="muted small">New footage only.</span>
               <button className="btn btn-ghost btn-sm" onClick={() => navigate("create")}>
                 Open camera
               </button>
@@ -420,15 +414,13 @@ function ChallengesSection() {
               onClick={() => {
                 setSubmissions((s) => ({ ...s, [active.id]: (s[active.id] ?? 0) + 1 }));
                 if (!joined[active.id]) toggleJoin(active.id);
-                toast("Entry submitted — it appears on the leaderboard after review");
+                toast("Entry submitted");
                 setSubmitFor(null);
               }}
             >
               Submit entry
             </button>
-            <p className="fine-print">
-              Entries are checked for food-safety and originality before ranking. One per creator per week.
-            </p>
+            <p className="fine-print">Checked for food safety and originality before ranking.</p>
           </div>
         )}
       </Sheet>
@@ -497,7 +489,7 @@ function HacksSection() {
           );
         })}
         {filtered.length === 0 && (
-          <EmptyState icon="lightning" title="No hack for that" body="Try a broader word — “freeze”, “reheat”, “sharpen”." />
+          <EmptyState icon="lightning" title="No hack for that" body="Try a broader word." />
         )}
       </div>
     </>
@@ -585,10 +577,7 @@ function CultureSection() {
 
       <div className="info-banner">
         <Icon name="compass" size={18} />
-        <p>
-          Cultural context is written with creator input. TABLE credits the tradition behind a dish — it doesn't
-          rebrand it.
-        </p>
+        <p>Written with creators. The tradition is credited.</p>
       </div>
     </>
   );
@@ -646,7 +635,7 @@ function ShopSection() {
                 <button
                   className="btn btn-primary btn-sm btn-block"
                   onClick={() => {
-                    toast(`Product page opened — ${p.brand} handles checkout`);
+                    toast(`Checkout at ${p.brand}`);
                   }}
                 >
                   View product
@@ -659,7 +648,7 @@ function ShopSection() {
 
       <div className="info-banner">
         <Icon name="dollar" size={18} />
-        <p>Creators see click-throughs and affiliate earnings for every product they tag, per video.</p>
+        <p>Creators see clicks and affiliate earnings.</p>
       </div>
     </>
   );
@@ -695,8 +684,8 @@ export function ProductScreen({ id }: { id: string }) {
           <Icon name="tag" size={15} />
           <p>
             {product.sponsored
-              ? `Paid partnership with ${product.brand}. The creator was compensated and the label is shown on the video.`
-              : `Affiliate link. The creator earns ${product.commission} if you buy through this link, at no extra cost to you.`}
+              ? `Paid partnership with ${product.brand}. Creator was paid.`
+              : `Affiliate link. Creator earns ${product.commission}, at no cost to you.`}
           </p>
         </div>
 
@@ -713,24 +702,21 @@ export function ProductScreen({ id }: { id: string }) {
         )}
 
         <ul className="product-points">
-          <li><Icon name="check" size={15} /> Ships from the brand, returns handled by them</li>
-          <li><Icon name="check" size={15} /> Creator-tested — tagged in the video above</li>
+          <li><Icon name="check" size={15} /> Ships from the brand</li>
+          <li><Icon name="check" size={15} /> Creator-tested</li>
           <li><Icon name="check" size={15} /> Price checked 2 days ago</li>
         </ul>
 
         <button
           className="btn btn-primary btn-block"
-          onClick={() => toast(`Opening ${product.brand} — checkout happens on their site`)}
+          onClick={() => toast(`Checkout at ${product.brand}`)}
         >
           View at {product.brand} <Icon name="arrow" size={16} />
         </button>
         <button className="btn btn-ghost btn-block" onClick={() => toast("Saved to your wishlist")}>
           <Icon name="bookmark" size={16} /> Save to wishlist
         </button>
-        <p className="fine-print">
-          TABLE does not process payments for shop items. Sponsored placements are reviewed and cannot be edited by
-          brands.
-        </p>
+        <p className="fine-print">TABLE does not process payments. Sponsored placements are reviewed.</p>
 
         <div className="section-title">
           <h3>More from the shop</h3>
@@ -829,11 +815,11 @@ export function CultureDetail({ id }: { id: string }) {
           </>
         )}
 
-        <button className="btn btn-primary btn-block" onClick={() => toast("Following this culture — new videos land in your feed")}>
+        <button className="btn btn-primary btn-block" onClick={() => toast(`Following ${culture.name}`)}>
           <Icon name="compass" size={16} /> Follow {culture.name}
         </button>
         <p className="fine-print">
-          Context notes are reviewed with creators from this tradition. See something wrong?{" "}
+          Reviewed with creators. See something wrong?{" "}
           <button className="link-inline" onClick={() => toast("Correction request sent to editorial")}>
             Suggest a correction
           </button>

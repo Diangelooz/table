@@ -1,10 +1,23 @@
 import { useEffect, useState } from "react";
-import { currentUserId, creatorById, videos, videoById, recipes, spots, products } from "../data";
+import {
+  currentUserId,
+  creatorById,
+  hasRegisteredCreator,
+  videos,
+  recipes,
+  spots,
+  products,
+} from "../data";
+import { fetchPostsByAuthor, relativeTime, type FeedPost } from "../lib/content";
+import { shareProfile } from "../lib/links";
+import { isPostId } from "../lib/safety";
+import { useSafetyToggle } from "../lib/useSafety";
 import { goBack, navigate } from "../router";
 import { useStore } from "../store";
 import type { Ingredient } from "../types";
-import { Avatar, EmptyState, Icon, Logo, Sheet, Stars, Verified, type IconName } from "../ui";
-import { formatCount, priceLabel, scaleQty } from "../utils";
+import { Avatar, EmptyState, Icon, Logo, ScreenHeader, Sheet, Stars, Verified, type IconName } from "../ui";
+import { formatCount, priceLabel } from "../utils";
+import { distanceLabel, ingredientLine, shownAmount } from "../units";
 import { LocationSheet } from "../sheets";
 
 const ownPosters = [
@@ -15,14 +28,6 @@ const ownPosters = [
   { poster: "/media/knife.jpg", views: 22800, label: "Claw grip practice" },
   { poster: "/media/soulfood.jpg", views: 18700, label: "Sunday plate" },
 ];
-
-const privateVideos = [
-  { poster: "/media/ube.jpg", label: "Ube pancakes, take 4", note: "Too much ube — saving for later" },
-  { poster: "/media/noodles.jpg", label: "Noodle pull practice", note: "Draft" },
-  { poster: "/media/smashburger.jpg", label: "Smash test", note: "Way too salty" },
-];
-
-const repostIds = ["v-tlayuda", "v-soul", "v-hack-knife"];
 
 type Tab = "videos" | "private" | "reposts" | "favorites" | "likes";
 type FavCat = "posts" | "playlists" | "recipes" | "spots" | "shop";
@@ -37,27 +42,40 @@ const tabs: { key: Tab; icon: IconName; label: string }[] = [
   { key: "likes", icon: "heart", label: "Likes" },
 ];
 
-export default function Profile({ openSettings = false }: { openSettings?: boolean }) {
+export default function Profile() {
   const store = useStore();
   const { profile } = store;
   const [tab, setTab] = useState<Tab>("videos");
-  const [settings, setSettings] = useState(openSettings);
   const [locOpen, setLocOpen] = useState(false);
   const [favCat, setFavCat] = useState<FavCat>("posts");
   const [groceryOpen, setGroceryOpen] = useState(false);
-  const [shopSaved, setShopSaved] = useState<string[]>(["p-chili", "p-ube", "p-pan"]);
+  // No seeded wishlist: Shop starts empty for every account.
+  const [shopSaved, setShopSaved] = useState<string[]>([]);
+  const [draftsOpen, setDraftsOpen] = useState(false);
 
+  const live = store.authConfigured && store.signedIn && Boolean(store.userId);
+  const [livePosts, setLivePosts] = useState<FeedPost[] | null>(null);
+
+  // Signed in for real: the grid is the posts table, not the prototype's tiles.
   useEffect(() => {
-    if (openSettings) setSettings(true);
-  }, [openSettings]);
+    if (!live || !store.userId) {
+      setLivePosts(null);
+      return;
+    }
+    let active = true;
+    void fetchPostsByAuthor(store.userId).then(({ posts }) => {
+      if (active) setLivePosts(posts);
+    });
+    return () => {
+      active = false;
+    };
+  }, [live, store.userId]);
 
   const user = creatorById(currentUserId);
-  const followingCount = 84 + Object.values(store.following).filter(Boolean).length;
+  // Real counts: follows are hydrated from the follows table on sign-in.
+  const followingCount = Object.values(store.following).filter(Boolean).length;
   const likedList = videos.filter((v) => store.liked[v.id]);
   const savedList = videos.filter((v) => store.savedVideos[v.id]);
-  const reposts = repostIds.map(videoById).filter((v) => Boolean(v));
-  const recipeCount = Object.values(store.recipeBox).filter(Boolean).length;
-  const spotCount = Object.values(store.savedSpots).filter(Boolean).length;
   const box = recipes.filter((r) => store.recipeBox[r.id]);
   const savedSpotsList = spots.filter((s) => store.savedSpots[s.id]);
   const savedProducts = products.filter((p) => shopSaved.includes(p.id));
@@ -72,34 +90,18 @@ export default function Profile({ openSettings = false }: { openSettings?: boole
   const groceryTotal = groceryGroups.reduce((n, g) => n + g.items.length, 0);
 
   const copyProfileLink = () => {
-    const url = `https://table.app/@${profile.username}`;
-    navigator.clipboard?.writeText(url).catch(() => {});
-    store.toast("Profile link copied");
+    if (!store.userId) {
+      store.toast("Sign in to share your profile");
+      return;
+    }
+    void shareProfile(store.userId, profile.displayName).then((result) => {
+      if (result === "copied") store.toast("Profile link copied");
+      if (result === "failed") store.toast("Could not copy the link");
+    });
   };
 
-  const playlists: { id: string; name: string; count: number; poster: string; target: FavCat }[] = [
-    {
-      id: "weeknight",
-      name: "Weeknight dinners",
-      count: recipeCount,
-      poster: "/media/ube.jpg",
-      target: "recipes",
-    },
-    {
-      id: "places",
-      name: "Places to try",
-      count: spotCount,
-      poster: "/media/truck.jpg",
-      target: "spots",
-    },
-    {
-      id: "saved",
-      name: "Saved videos",
-      count: savedList.length,
-      poster: savedList[0]?.poster ?? "/media/noodles.jpg",
-      target: "posts",
-    },
-  ];
+  // Playlists are not implemented yet, so nothing is pre-filled.
+  const playlists: { id: string; name: string; count: number; poster: string; target: FavCat }[] = [];
 
   const favCats: { key: FavCat; label: string; count: number }[] = [
     { key: "posts", label: "Posts", count: savedList.length },
@@ -113,6 +115,51 @@ export default function Profile({ openSettings = false }: { openSettings?: boole
     ? undefined
     : { background: `linear-gradient(155deg, ${profile.bannerColor}, #131317 78%)` };
 
+  if (draftsOpen) {
+    return (
+      <div className="screen profile-screen">
+        <ScreenHeader title={`Drafts (${store.drafts.length})`} onBack={() => setDraftsOpen(false)} />
+        <div className="profile-body">
+          {store.drafts.length === 0 ? (
+            <EmptyState
+              icon="lock"
+              title="No drafts"
+              body="Save a post as a draft while you're creating it and it waits here until you post or delete it."
+              action={
+                <button className="btn btn-primary" onClick={() => navigate("create")}>
+                  Start a post
+                </button>
+              }
+            />
+          ) : (
+            <div className="draft-list">
+              {store.drafts.map((d) => (
+                <div className="draft-row" key={d.id}>
+                  <img
+                    src={d.poster}
+                    alt=""
+                    onError={(e) => {
+                      e.currentTarget.src = "/media/noodles.jpg";
+                    }}
+                  />
+                  <div className="draft-body">
+                    <strong>{d.caption || "Untitled draft"}</strong>
+                    <span className="muted small">
+                      {d.cuisine} · saved {relativeTime(new Date(d.createdAt).toISOString())}
+                    </span>
+                  </div>
+                  <button className="draft-delete" onClick={() => store.deleteDraft(d.id)}>
+                    Delete
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="screen profile-screen">
       <div className="profile-cover">
@@ -124,7 +171,7 @@ export default function Profile({ openSettings = false }: { openSettings?: boole
             <Logo size={30} />
           </span>
           <div className="cover-actions-right">
-            <button className="icon-btn ghost-light" onClick={() => setSettings(true)} aria-label="Settings">
+            <button className="icon-btn ghost-light" onClick={() => navigate("settings")} aria-label="Settings">
               <Icon name="settings" size={20} />
             </button>
           </div>
@@ -133,7 +180,14 @@ export default function Profile({ openSettings = false }: { openSettings?: boole
 
       <div className="profile-head">
         <div className="profile-avatar">
-          <Avatar name={profile.displayName} color={user.color} size={82} ring src={profile.avatarPoster} />
+          <Avatar
+            name={profile.displayName}
+            color={user.color}
+            size={82}
+            ring
+            src={profile.avatarPoster}
+            kind={profile.avatarKind}
+          />
           {profile.avatarKind !== "image" && (
             <span className="avatar-kind">{profile.avatarKind === "gif" ? "GIF" : "VIDEO"}</span>
           )}
@@ -148,13 +202,10 @@ export default function Profile({ openSettings = false }: { openSettings?: boole
           </span>
           <p>{profile.bio}</p>
           <div className="profile-meta-row">
-            <button className="loc-line" onClick={() => setLocOpen(true)}>
-              <Icon name="pin" size={13} /> {store.location.label}
-            </button>
             {profile.links.slice(0, 1).map((link) => (
-              <button key={link.id} className="profile-link" onClick={copyProfileLink}>
+              <span key={link.id} className="profile-link">
                 <Icon name="arrow" size={11} /> {link.label}
-              </button>
+              </span>
             ))}
           </div>
         </div>
@@ -170,7 +221,7 @@ export default function Profile({ openSettings = false }: { openSettings?: boole
           <span>followers</span>
         </div>
         <div>
-          <strong>84.3K</strong>
+          <strong>{live ? "0" : "84.3K"}</strong>
           <span>likes</span>
         </div>
       </div>
@@ -185,7 +236,7 @@ export default function Profile({ openSettings = false }: { openSettings?: boole
       </div>
 
       <div className="profile-tabs centered" role="tablist" aria-label="Profile sections">
-        {tabs.map((t) => (
+        {tabs.filter((t) => t.key !== "likes" || profile.likesPublic).map((t) => (
           <button
             key={t.key}
             role="tab"
@@ -208,23 +259,45 @@ export default function Profile({ openSettings = false }: { openSettings?: boole
         {tab === "videos" && (
           <>
             <div className="post-grid">
-              {store.myPosts.map((p) => (
-                <button key={p.id} className="post-tile" onClick={() => navigate("feed")}>
-                  <img src={p.poster} alt="" />
-                  <span>
-                    <Icon name="play" size={11} filled /> New
-                  </span>
+              {store.drafts.length > 0 && (
+                <button className="post-tile drafts-tile" onClick={() => setDraftsOpen(true)}>
+                  <Icon name="lock" size={18} />
+                  <span>Drafts · {store.drafts.length}</span>
                 </button>
-              ))}
-              {ownPosters.map((p) => (
-                <button key={p.poster + p.label} className="post-tile" onClick={() => navigate("feed")}>
-                  <img src={p.poster} alt="" />
-                  <span>
-                    <Icon name="play" size={11} filled /> {formatCount(p.views)}
-                  </span>
-                </button>
-              ))}
+              )}
+              {live
+                ? (livePosts ?? []).map((p) => (
+                    <button key={p.id} className="post-tile" onClick={() => navigate("feed")}>
+                      <img src={p.posterUrl ?? "/media/noodles.jpg"} alt="" />
+                      <span>
+                        <Icon name="play" size={11} filled /> {relativeTime(p.createdAt)}
+                      </span>
+                    </button>
+                  ))
+                : (
+                  <>
+                    {store.myPosts.map((p) => (
+                      <button key={p.id} className="post-tile" onClick={() => navigate("feed")}>
+                        <img src={p.poster} alt="" />
+                        <span>
+                          <Icon name="play" size={11} filled /> New
+                        </span>
+                      </button>
+                    ))}
+                    {ownPosters.map((p) => (
+                      <button key={p.poster + p.label} className="post-tile" onClick={() => navigate("feed")}>
+                        <img src={p.poster} alt="" />
+                        <span>
+                          <Icon name="play" size={11} filled /> {formatCount(p.views)}
+                        </span>
+                      </button>
+                    ))}
+                  </>
+                )}
             </div>
+            {live && livePosts !== null && livePosts.length === 0 && (
+              <p className="muted small pad">No videos yet.</p>
+            )}
           </>
         )}
 
@@ -234,21 +307,11 @@ export default function Profile({ openSettings = false }: { openSettings?: boole
               <Icon name="lock" size={14} />
               <span>Private videos are visible only to you. Nobody is notified when you post one.</span>
             </div>
-            <div className="post-grid">
-              {privateVideos.map((p) => (
-                <div className="post-tile locked" key={p.label}>
-                  <img src={p.poster} alt="" />
-                  <span className="lock-badge">
-                    <Icon name="lock" size={11} /> Private
-                  </span>
-                  <span className="tile-label">{p.label}</span>
-                </div>
-              ))}
-            </div>
-            <div className="info-banner">
-              <Icon name="sparkle" size={18} />
-              <p>Move a private video to Videos any time from its menu. Drafts are kept for 30 days.</p>
-            </div>
+            <EmptyState
+              icon="lock"
+              title="Nothing private yet"
+              body="Keep a video to yourself and it lives here. Drafts you save are in the Drafts tile on Videos."
+            />
           </>
         )}
 
@@ -258,18 +321,16 @@ export default function Profile({ openSettings = false }: { openSettings?: boole
               <Icon name="send" size={14} />
               <span>Reposts are public and appear on your profile with the original creator credited.</span>
             </div>
-            <div className="post-grid">
-              {reposts.map((v) =>
-                v ? (
-                  <button key={v.id} className="post-tile" onClick={() => navigate(`recipe/${v.id}`)}>
-                    <img src={v.poster} alt="" />
-                    <span className="repost-badge">
-                      <Icon name="send" size={10} /> Reposted
-                    </span>
-                  </button>
-                ) : null
-              )}
-            </div>
+            <EmptyState
+              icon="repost"
+              title="No reposts yet"
+              body="Anything you re-share lands here, with the original creator credited."
+              action={
+                <button className="btn btn-primary" onClick={() => navigate("feed")}>
+                  Browse videos
+                </button>
+              }
+            />
           </>
         )}
 
@@ -319,17 +380,16 @@ export default function Profile({ openSettings = false }: { openSettings?: boole
 
             {favCat === "playlists" && (
               <div className="fav-body">
-                <div className="playlist-strip">
-                  {playlists.map((p) => (
-                    <button key={p.id} className="playlist-card" onClick={() => setFavCat(p.target)}>
-                      <img src={p.poster} alt="" />
-                      <span className="playlist-body">
-                        <strong>{p.name}</strong>
-                        <span>{p.count} saved</span>
-                      </span>
+                <EmptyState
+                  icon="bookmark"
+                  title="No playlists yet"
+                  body="Group your saved videos into collections and they show up here."
+                  action={
+                    <button className="btn btn-primary" onClick={() => navigate("feed")}>
+                      Find something to save
                     </button>
-                  ))}
-                </div>
+                  }
+                />
               </div>
             )}
 
@@ -351,7 +411,7 @@ export default function Profile({ openSettings = false }: { openSettings?: boole
                   <EmptyState
                     icon="book"
                     title="Your recipe box is empty"
-                    body="Save a recipe card from any cooking video and the ingredients come with it."
+                    body="None yet."
                     action={
                       <button className="btn btn-primary" onClick={() => navigate("section/recipes")}>
                         Browse recipes
@@ -431,7 +491,9 @@ export default function Profile({ openSettings = false }: { openSettings?: boole
                             </span>
                             <span className="spot-mini-row">
                               <Stars value={s.rating} count={s.reviews} />
-                              <span className="muted small">{s.distanceKm} km</span>
+                              <span className="muted small">
+                                {distanceLabel(s.distanceKm, store.prefs.units.distance)}
+                              </span>
                             </span>
                           </span>
                         </button>
@@ -499,16 +561,22 @@ export default function Profile({ openSettings = false }: { openSettings?: boole
               <div>
                 <strong>{likedList.length} liked</strong>
                 <span className="muted small">
-                  {profile.likesPublic
-                    ? "Public — anyone can see the videos you like"
-                    : "Private — only you can see the videos you like"}
+                  {profile.likesPublic ? "Public" : "Private"}
                 </span>
               </div>
               <button
                 className={`btn btn-sm ${profile.likesPublic ? "btn-ghost" : "btn-primary"}`}
                 onClick={() => {
-                  store.updateProfile({ likesPublic: !profile.likesPublic });
-                  store.toast(profile.likesPublic ? "Likes are private again" : "Likes are public");
+                  const next = !profile.likesPublic;
+                  store.updateProfile({ likesPublic: next });
+                  void store.saveProfile({ likesPublic: next }).then((result) => {
+                    if (result.error) {
+                      store.updateProfile({ likesPublic: !next });
+                      store.toast(result.error);
+                      return;
+                    }
+                    store.toast(next ? "Likes are public" : "Likes are private again");
+                  });
                 }}
               >
                 <Icon name={profile.likesPublic ? "lock" : "users"} size={14} />
@@ -543,85 +611,6 @@ export default function Profile({ openSettings = false }: { openSettings?: boole
         )}
       </div>
 
-      <Sheet open={settings} onClose={() => setSettings(false)} title="Settings" full>
-        <div className="settings">
-          <h4 className="section-label">Appearance</h4>
-          <div className="theme-choice">
-            {(["dark", "light"] as const).map((t) => (
-              <button key={t} className={store.theme === t ? "active" : ""} onClick={() => store.setTheme(t)}>
-                <span className={`theme-swatch ${t}`} />
-                <strong>{t === "dark" ? "Dark" : "Light"}</strong>
-                <span className="muted small">{t === "dark" ? "Kitchen at night" : "Sunday morning"}</span>
-                {store.theme === t && <Icon name="check" size={15} />}
-              </button>
-            ))}
-          </div>
-
-          <h4 className="section-label">Account</h4>
-          <button className="list-row" onClick={() => navigate("edit-profile")}>
-            <Icon name="user" size={17} /> Edit profile
-            <Icon name="chevron" size={15} />
-          </button>
-          <button className="list-row" onClick={() => setLocOpen(true)}>
-            <Icon name="pin" size={17} /> {store.location.label}
-            <span className="muted small">{store.location.status === "granted" ? "Precise" : "City"}</span>
-          </button>
-
-          <h4 className="section-label">Notifications</h4>
-          <label className="switch-row">
-            <span>
-              <strong>Recipe replies</strong>
-              <span className="muted small">When a creator answers your comment</span>
-            </span>
-            <input type="checkbox" defaultChecked />
-            <span className="switch" />
-          </label>
-          <label className="switch-row">
-            <span>
-              <strong>Nearby spots</strong>
-              <span className="muted small">New gems within your radius</span>
-            </span>
-            <input type="checkbox" defaultChecked />
-            <span className="switch" />
-          </label>
-          <label className="switch-row">
-            <span>
-              <strong>Analytics digests</strong>
-              <span className="muted small">Weekly summary, once you unlock it</span>
-            </span>
-            <input type="checkbox" />
-            <span className="switch" />
-          </label>
-
-          <h4 className="section-label">Trust &amp; safety</h4>
-          <button className="list-row" onClick={() => store.toast("Moderation center: 0 reports against you")}>
-            <Icon name="verified" size={17} /> Moderation center
-          </button>
-          <button className="list-row" onClick={() => store.toast("Report a problem — choose video, comment, or account")}>
-            <Icon name="flame" size={17} /> Report a problem
-          </button>
-          <button className="list-row" onClick={() => store.toast("Food-safety guidelines opened")}>
-            <Icon name="book" size={17} /> Food-safety guidelines
-          </button>
-          <button className="list-row" onClick={() => store.toast("Blocked accounts: none")}>
-            <Icon name="lock" size={17} /> Blocked accounts
-          </button>
-
-          <h4 className="section-label">About</h4>
-          <button className="list-row" onClick={() => store.toast("TABLE v0.2 — clickable prototype")}>
-            <Icon name="sparkle" size={17} /> Version 0.2 (prototype)
-          </button>
-          <button
-            className="list-row"
-            onClick={() => {
-              store.signOut();
-              store.toast("Signed out");
-            }}
-          >
-            <Icon name="arrow" size={17} /> Sign out
-          </button>
-        </div>
-      </Sheet>
 
       <Sheet open={groceryOpen} onClose={() => setGroceryOpen(false)} title="Grocery list">
         <div className="grocery">
@@ -632,7 +621,7 @@ export default function Profile({ openSettings = false }: { openSettings?: boole
             </div>
           </div>
           {groceryGroups.length === 0 ? (
-            <p className="muted small">Save a recipe and its ingredients land here.</p>
+            <p className="muted small">No recipes yet.</p>
           ) : (
             groceryGroups.map((g) => (
               <div className="grocery-group" key={g.aisle}>
@@ -643,6 +632,7 @@ export default function Profile({ openSettings = false }: { openSettings?: boole
                 {g.items.map(({ ing, idx, recipe }) => {
                   const key = `${recipe.id}:${idx}`;
                   const done = Boolean(store.checked[key]);
+                  const amount = shownAmount(ing.qty, ing.unit, 1, store.prefs.units.recipes);
                   return (
                     <button
                       key={key}
@@ -651,7 +641,7 @@ export default function Profile({ openSettings = false }: { openSettings?: boole
                     >
                       <span className="tick">{done && <Icon name="check" size={12} />}</span>
                       <span className="grocery-text">
-                        {ing.qty !== null && <b>{scaleQty(ing.qty, 1)}</b>} {ing.unit} {ing.item}
+                        {ing.qty !== null && <b>{amount.qty}</b>} {amount.unit} {ing.item}
                       </span>
                       <span className="grocery-recipe">{recipe.title.split(" ").slice(0, 2).join(" ")}</span>
                     </button>
@@ -669,7 +659,9 @@ export default function Profile({ openSettings = false }: { openSettings?: boole
                     .map(
                       (g) =>
                         `${g.aisle}\n${g.items
-                          .map(({ ing }) => `- ${scaleQty(ing.qty, 1)} ${ing.unit} ${ing.item}`)
+                          .map(({ ing }) =>
+                            `- ${ingredientLine(ing.qty, ing.unit, ing.item, 1, store.prefs.units.recipes)}`
+                          )
                           .join("\n")}`
                     )
                     .join("\n\n");
@@ -690,10 +682,36 @@ export default function Profile({ openSettings = false }: { openSettings?: boole
 }
 
 export function CreatorScreen({ id }: { id: string }) {
-  const { following, toggleFollow, toast } = useStore();
+  const { following, toggleFollow, toast, blocked, muted, userId, authConfigured } = useStore();
   const creator = creatorById(id);
-  const theirVideos = videos.filter((v) => v.creatorId === creator.id);
+  // Seed ids like c-maya are demo people, so there is no row to write.
+  const canSave = authConfigured && Boolean(userId) && isPostId(creator.id);
+  // A registered id is a person who signed up, so their grid is their posts.
+  const isReal = hasRegisteredCreator(id);
+  const [realPosts, setRealPosts] = useState<FeedPost[] | null>(null);
+  const theirVideos = isReal ? [] : videos.filter((v) => v.creatorId === creator.id);
   const isFollowing = Boolean(following[creator.id]);
+  const isBlocked = Boolean(blocked[creator.id]);
+  const isMuted = Boolean(muted[creator.id]);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const toggleSafety = useSafetyToggle(canSave);
+
+  const changeBlock = () => toggleSafety("block", creator.id, creator.handle);
+  const changeMute = () => toggleSafety("mute", creator.id, creator.handle);
+
+  useEffect(() => {
+    if (!isReal) {
+      setRealPosts(null);
+      return;
+    }
+    let active = true;
+    void fetchPostsByAuthor(id).then(({ posts }) => {
+      if (active) setRealPosts(posts);
+    });
+    return () => {
+      active = false;
+    };
+  }, [id, isReal]);
 
   return (
     <div className="screen profile-screen">
@@ -703,7 +721,16 @@ export function CreatorScreen({ id }: { id: string }) {
           <button className="icon-btn ghost-light" onClick={() => goBack("feed")} aria-label="Back">
             <Icon name="back" size={20} />
           </button>
-          <button className="icon-btn ghost-light" onClick={() => toast("Profile link copied")} aria-label="Share">
+          <button
+            className="icon-btn ghost-light"
+            onClick={() => {
+              void shareProfile(creator.id, creator.name).then((result) => {
+                if (result === "copied") toast("Profile link copied");
+                if (result === "failed") toast("Could not copy the link");
+              });
+            }}
+            aria-label="Share"
+          >
             <Icon name="share" size={19} />
           </button>
         </div>
@@ -729,11 +756,11 @@ export function CreatorScreen({ id }: { id: string }) {
           <span>followers</span>
         </div>
         <div>
-          <strong>{theirVideos.length}</strong>
+          <strong>{isReal ? realPosts?.length ?? 0 : theirVideos.length}</strong>
           <span>videos</span>
         </div>
         <div>
-          <strong>{formatCount(theirVideos.reduce((n, v) => n + v.saves, 0))}</strong>
+          <strong>{isReal ? 0 : formatCount(theirVideos.reduce((n, v) => n + v.saves, 0))}</strong>
           <span>saves</span>
         </div>
       </div>
@@ -742,14 +769,54 @@ export function CreatorScreen({ id }: { id: string }) {
           className={`btn btn-sm ${isFollowing ? "btn-ghost" : "btn-primary"}`}
           onClick={() => {
             toggleFollow(creator.id);
-            toast(isFollowing ? `Unfollowed @${creator.handle}` : `Following @${creator.handle} — their videos move up`);
+            toast(isFollowing ? `Unfollowed @${creator.handle}` : `Following @${creator.handle}, their videos move up`);
           }}
         >
           {isFollowing ? "Following" : "Follow"}
         </button>
-        <button className="btn btn-ghost btn-sm" onClick={() => toast("Message request sent")}>
-          <Icon name="send" size={15} /> Message
-        </button>
+        <div className="profile-menu-wrap">
+          <button
+            className="btn btn-ghost btn-sm profile-menu-btn"
+            onClick={() => setMenuOpen((open) => !open)}
+            aria-label="More actions"
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+          >
+            <Icon name="chevron" size={16} />
+          </button>
+          {menuOpen && (
+            <>
+              <button
+                className="profile-menu-backdrop"
+                aria-label="Close menu"
+                onClick={() => setMenuOpen(false)}
+              />
+              <div className="profile-menu" role="menu">
+                <button
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    changeMute();
+                  }}
+                >
+                  <Icon name="userBlocked" size={16} />
+                  {isMuted ? `Unmute @${creator.handle}` : `Mute @${creator.handle}`}
+                </button>
+                <button
+                  role="menuitem"
+                  className="danger"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    changeBlock();
+                  }}
+                >
+                  <Icon name="lock" size={16} />
+                  {isBlocked ? "Unblock" : "Block"}
+                </button>
+              </div>
+            </>
+          )}
+        </div>
       </div>
 
       <div className="profile-tabs centered">
@@ -759,29 +826,42 @@ export function CreatorScreen({ id }: { id: string }) {
 
       <div className="profile-body">
         <div className="post-grid">
-          {theirVideos.map((v) => (
-            <button key={v.id} className="post-tile" onClick={() => navigate(`recipe/${v.id}`)}>
-              <img src={v.poster} alt="" />
-              <span>
-                <Icon name="play" size={11} filled /> {formatCount(v.views)}
-              </span>
-            </button>
-          ))}
+          {isReal
+            ? (realPosts ?? []).map((p) => (
+                <button key={p.id} className="post-tile" onClick={() => navigate("feed")}>
+                  <img src={p.posterUrl ?? "/media/noodles.jpg"} alt="" />
+                  <span>
+                    <Icon name="play" size={11} filled /> {relativeTime(p.createdAt)}
+                  </span>
+                </button>
+              ))
+            : theirVideos.map((v) => (
+                <button key={v.id} className="post-tile" onClick={() => navigate(`recipe/${v.id}`)}>
+                  <img src={v.poster} alt="" />
+                  <span>
+                    <Icon name="play" size={11} filled /> {formatCount(v.views)}
+                  </span>
+                </button>
+              ))}
         </div>
-        {theirVideos.length === 0 && <p className="muted small pad">No videos yet.</p>}
+        {!isReal && theirVideos.length === 0 && <p className="muted small pad">No videos yet.</p>}
+        {isReal && realPosts !== null && realPosts.length === 0 && (
+          <p className="muted small pad">No videos yet.</p>
+        )}
 
-        <section className="card">
-          <div className="card-head">
-            <h3>Where they eat</h3>
-          </div>
-          <p className="muted small">
-            {creator.name} has tagged {theirVideos.filter((v) => v.spotId).length} spots.{" "}
-            <button className="link-inline" onClick={() => navigate("spots")}>
-              See them on the map
-            </button>
-            .
-          </p>
-        </section>
+        {!isReal && (
+          <section className="card">
+            <div className="card-head">
+              <h3>Where they eat</h3>
+            </div>
+            <p className="muted small">
+              {theirVideos.filter((v) => v.spotId).length} spots tagged.{" "}
+              <button className="link-inline" onClick={() => navigate("spots")}>
+                See on map
+              </button>
+            </p>
+          </section>
+        )}
       </div>
     </div>
   );

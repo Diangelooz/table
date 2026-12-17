@@ -2,15 +2,45 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   commentsFor,
   creatorById,
+  currentUserId,
   feedOrder,
   productById,
   recipeById,
+  registerCreators,
   spotById,
   videoById,
-  currentUserId,
+  videos,
 } from "../data";
+import {
+  fetchPostStats,
+  logPostEvent,
+  logPostView,
+  logWatch,
+  removePostEvent,
+  type PostStats,
+} from "../lib/analytics";
+import {
+  addNotInterested,
+  isHiddenBySignal,
+  loadSignals,
+  rankLivePosts,
+  type FeedSignals,
+} from "../lib/rank";
+import {
+  addComment,
+  creatorFromPost,
+  fetchComments,
+  fetchFeedPosts,
+  postToVideo,
+  relativeTime,
+  type FeedComment,
+  type FeedPost,
+} from "../lib/content";
+import { loadBlockedMap, loadMuteMap } from "../lib/safety";
 import { navigate } from "../router";
 import { useStore, type MyPost } from "../store";
+import { FollowPrompt } from "../FollowPrompt";
+import { suggestCooks } from "../suggestCooks";
 import type { Comment, Video } from "../types";
 import { Avatar, Chip, Icon, Sheet, Stars, Verified } from "../ui";
 import { formatCount, priceLabel } from "../utils";
@@ -19,6 +49,11 @@ import { buildTaste, rankVideos, tasteSummary, type Taste } from "../personalize
 
 type FeedTab = "foryou" | "following" | "nearby";
 type SheetState = "comments" | "share" | "location" | "taste" | null;
+
+// Seeded videos fill a thin live feed, so a new account never lands on an
+// almost empty screen. Each one carries a Demo label in the player.
+const demoVideos: Video[] = videos.map((v) => ({ ...v, demo: true }));
+const DEMO_FILL = 6;
 
 export default function Feed() {
   const store = useStore();
@@ -36,7 +71,113 @@ export default function Feed() {
     [store.liked, store.savedVideos, store.recipeBox, store.following]
   );
 
+  // Signed in with a real project: the feed is the posts table. The seeded
+  // prototype feed stays for the signed-out demo.
+  const live = store.authConfigured && store.signedIn;
+  const [livePosts, setLivePosts] = useState<FeedPost[] | null>(null);
+  const [feedError, setFeedError] = useState<string | null>(null);
+  const [signalSet, setSignals] = useState<FeedSignals>(() => loadSignals());
+  const [stats, setStats] = useState<Map<string, PostStats>>(new Map());
+  // Blocks and mutes made on another device still apply here.
+  const [remoteBlocked, setRemoteBlocked] = useState<Record<string, boolean>>({});
+  const setMuted = store.setMuted;
+
+  useEffect(() => {
+    if (!live || !store.userId) return;
+    let active = true;
+    void loadBlockedMap(store.userId).then(({ blocked }) => {
+      if (active) setRemoteBlocked(blocked);
+    });
+    void loadMuteMap(store.userId).then(({ muted }) => {
+      if (!active) return;
+      for (const id of Object.keys(muted)) setMuted(id, true);
+    });
+    return () => {
+      active = false;
+    };
+  }, [live, store.userId, setMuted]);
+
+  // Real counters decide the order, so the feed needs them before it ranks.
+  useEffect(() => {
+    if (!live || !livePosts || livePosts.length === 0) {
+      setStats(new Map());
+      return;
+    }
+    let active = true;
+    void fetchPostStats(livePosts.map((p) => p.id)).then(({ stats: next }) => {
+      if (active) setStats(next);
+    });
+    return () => {
+      active = false;
+    };
+  }, [live, livePosts]);
+
+  useEffect(() => {
+    if (!live || !store.userId) {
+      setLivePosts(null);
+      return;
+    }
+    let active = true;
+    setLivePosts(null);
+    setFeedError(null);
+
+    void fetchFeedPosts().then(({ posts, error }) => {
+      if (!active) return;
+      if (error) {
+        // Keep livePosts null so the error state renders instead of an empty
+        // feed that claims nobody has posted.
+        setFeedError(error);
+        setLivePosts(null);
+        return;
+      }
+      registerCreators(posts.map(creatorFromPost));
+      setLivePosts(posts);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [live, store.userId]);
+
   const pool = useMemo<Video[]>(() => {
+    const allow = (list: Video[]) =>
+      list.filter((v) => !store.blocked[v.creatorId] && !store.muted[v.creatorId]);
+    if (live) {
+      // Wait for the real posts first, so a demo never starts the session.
+      if (!livePosts) return [];
+      const hidden = (creatorId: string) =>
+        Boolean(store.blocked[creatorId] || store.muted[creatorId] || remoteBlocked[creatorId]);
+      const visible = (livePosts ?? []).filter(
+        (p) => !hidden(p.authorId) && !isHiddenBySignal(p, signalSet)
+      );
+      if (tab === "following") {
+        const real = rankLivePosts({
+          // Own posts stay out, so Following means people you follow.
+          posts: visible.filter((p) => store.following[p.authorId]),
+          stats,
+          following: store.following,
+          taste,
+          signals: signalSet,
+        }).map(postToVideo);
+        // A followed demo cook still shows here.
+        const demos = demoVideos.filter((v) => store.following[v.creatorId] && !hidden(v.creatorId));
+        return [...real, ...demos];
+      }
+      const chosen = tab === "nearby" ? visible.filter((p) => Boolean(p.locationLabel)) : visible;
+      const real = rankLivePosts({
+        posts: chosen,
+        stats,
+        following: store.following,
+        taste,
+        signals: signalSet,
+      }).map(postToVideo);
+      const fillCount = tab === "nearby" ? 0 : Math.max(0, DEMO_FILL - real.length);
+      const fill = demoVideos
+        .filter((v) => !hidden(v.creatorId) && !store.following[v.creatorId])
+        .slice(0, fillCount);
+      return [...real, ...fill];
+    }
+
     const feed = feedOrder.map(videoById).filter((v): v is Video => Boolean(v));
     if (tab === "following") return feed.filter((v) => store.following[v.creatorId]);
     if (tab === "nearby") {
@@ -45,15 +186,105 @@ export default function Feed() {
         return spot ? spot.distanceKm <= 2.5 : v.locationLabel.includes("Brooklyn");
       });
     }
-    const mine = store.myPosts.map((post) => toVideo(post, store.location.label));
-    return [...mine, ...feed];
-  }, [tab, store.myPosts, store.following, store.location.label]);
+    const mine = store.myPosts.map((post) => toVideo(post));
+    return allow([...mine, ...feed]);
+  }, [
+    tab,
+    live,
+    livePosts,
+    store.myPosts,
+    store.following,
+    store.blocked,
+    store.muted,
+    store.location.label,
+    store.userId,
+    remoteBlocked,
+    stats,
+    signalSet,
+    taste,
+  ]);
 
-  const ranked = useMemo(() => rankVideos(pool, taste, store.following), [pool, taste, store.following]);
+  // Three cooks to offer when the Following tab is empty.
+  const suggested = useMemo(
+    () => suggestCooks(store.following, store.blocked, store.muted),
+    [store.following, store.blocked, store.muted]
+  );
+
+  // Live posts are already ordered by real numbers. The seeded feed keeps its
+  // own transparent ranking.
+  const ranked = useMemo(
+    () => (live ? pool.map((video) => ({ video })) : rankVideos(pool, taste, store.following)),
+    [live, pool, taste, store.following]
+  );
+
+  // Turning the Nearby tab off while it is open should land somewhere real.
+  useEffect(() => {
+    if (!store.prefs.nearbyFeed && tab === "nearby") setTab("foryou");
+  }, [store.prefs.nearbyFeed, tab]);
 
   const [queue, setQueue] = useState<Video[]>(() => ranked.map((entry) => entry.video));
   const mounted = useRef(false);
   const lastTab = useRef<FeedTab>(tab);
+
+  // One view per post per session, after two seconds on screen.
+  useEffect(() => {
+    if (!live || !store.userId) return;
+    const video = queue[active];
+    // A cook watching their own post is not a view.
+    if (!video || paused || video.creatorId === store.userId) return;
+    const key = `table:view:${video.id}`;
+    try {
+      if (sessionStorage.getItem(key)) return;
+    } catch {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      try {
+        sessionStorage.setItem(key, "1");
+      } catch {
+        // A blocked session store only costs a duplicate view.
+      }
+      void logPostView(video.id);
+    }, 2000);
+    return () => window.clearTimeout(timer);
+  }, [live, store.userId, queue, active, paused]);
+
+  // Seconds watched, so the author sees more than a two second view count.
+  const watchRef = useRef<{ id: string; startedAt: number; seconds: number } | null>(null);
+
+  useEffect(() => {
+    if (!live) return;
+    const video = queue[active];
+    if (!video) return;
+    const current = watchRef.current;
+    if (current && current.id !== video.id) {
+      const total = current.seconds + (Date.now() - current.startedAt) / 1000;
+      if (total >= 1) void logWatch(current.id, total);
+      watchRef.current = null;
+    }
+    if (!watchRef.current) {
+      watchRef.current = { id: video.id, startedAt: Date.now(), seconds: 0 };
+    }
+  }, [live, queue, active]);
+
+  useEffect(() => {
+    const current = watchRef.current;
+    if (!current) return;
+    if (paused) {
+      current.seconds += (Date.now() - current.startedAt) / 1000;
+    }
+    current.startedAt = Date.now();
+  }, [paused]);
+
+  useEffect(
+    () => () => {
+      const current = watchRef.current;
+      if (!current) return;
+      const total = current.seconds + (Date.now() - current.startedAt) / 1000;
+      if (total >= 1) void logWatch(current.id, total);
+    },
+    []
+  );
 
   // Re-rank the queue after a like/save/follow, but never yank the video that
   // is currently on screen: keep what the viewer has already seen, re-order the
@@ -142,7 +373,7 @@ export default function Feed() {
             [
               { key: "following", label: "Following" },
               { key: "foryou", label: "For You" },
-              { key: "nearby", label: "Nearby" },
+              ...(store.prefs.nearbyFeed ? [{ key: "nearby" as FeedTab, label: "Nearby" }] : []),
             ] as { key: FeedTab; label: string }[]
           ).map((t) => (
             <button
@@ -157,12 +388,12 @@ export default function Feed() {
           ))}
         </div>
         <div className="feed-top-right">
+          <button className="icon-btn ghost-light" aria-label="Search" onClick={() => navigate("search")}>
+            <Icon name="search" size={19} />
+          </button>
           <button className="icon-btn ghost-light" aria-label="Inbox" onClick={() => navigate("inbox")}>
             <Icon name="bell" size={19} />
             <span className="notif-dot" />
-          </button>
-          <button className="icon-btn ghost-light" aria-label="Local spots" onClick={() => navigate("spots")}>
-            <Icon name="storefront" size={20} />
           </button>
         </div>
       </div>
@@ -192,20 +423,66 @@ export default function Feed() {
           if (e.pointerType === "mouse") endSwipe(e.clientX, e.clientY);
         }}
       >
-        {queue.length === 0 ? (
+        {live && livePosts === null ? (
+          <div className="reel reel-empty">
+            <div className="reel-empty-inner">
+              <h3>{feedError ? "The feed could not load" : "Loading the feed…"}</h3>
+              {feedError && <p>{feedError}</p>}
+            </div>
+          </div>
+        ) : queue.length === 0 ? (
           <div className="reel reel-empty">
             <div className="reel-empty-inner">
               <span className="empty-icon">
-                <Icon name="users" size={26} />
+                <Icon name={live ? "camera" : "users"} size={26} />
               </span>
-              <h3>{tab === "following" ? "You're not following anyone yet" : "Nothing here yet"}</h3>
-              <p>
+              <h3>
                 {tab === "following"
-                  ? "Follow a creator and their newest cooks land here first."
-                  : "Try another tab, or tune your For You."}
-              </p>
-              <button className="btn btn-primary" onClick={() => (tab === "following" ? setTab("foryou") : openTaste())}>
-                {tab === "following" ? "Browse For You" : "Tune my feed"}
+                  ? "You're not following anyone yet"
+                  : live
+                    ? tab === "nearby"
+                      ? "No posts nearby yet"
+                      : "No posts yet"
+                    : "Nothing here yet"}
+              </h3>
+              {tab === "following" && live && suggested.length > 0 && (
+                <div className="follow-suggest">
+                  {suggested.map((c) => (
+                    <div className="follow-suggest-row" key={c.id}>
+                      <Avatar name={c.name} color={c.color} size={36} />
+                      <div>
+                        <strong>{c.name}</strong>
+                        <span className="muted small">@{c.handle}</span>
+                      </div>
+                      <button
+                        className={`btn btn-sm ${store.following[c.id] ? "btn-ghost" : "btn-primary"}`}
+                        onClick={() => {
+                          store.toggleFollow(c.id);
+                          store.toast(
+                            store.following[c.id]
+                              ? `Unfollowed @${c.handle}`
+                              : `Following @${c.handle}`
+                          );
+                        }}
+                      >
+                        {store.following[c.id] ? "Following" : "Follow"}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <button
+                className="btn btn-primary"
+                onClick={() => {
+                  if (tab === "following") {
+                    setTab("foryou");
+                    return;
+                  }
+                  if (live) navigate("create");
+                  else openTaste();
+                }}
+              >
+                {tab === "following" ? "Browse For You" : live ? "Post your first video" : "Tune my feed"}
               </button>
             </div>
           </div>
@@ -225,27 +502,29 @@ export default function Feed() {
               onLike={() => {
                 const willLike = !store.liked[video.id];
                 store.toggleLike(video.id);
-                store.toast(
-                  willLike
-                    ? `Liked — For You will show more ${video.cuisine}`
-                    : "Like removed — taste signals updated"
-                );
+                if (live && store.userId) {
+                  void (willLike
+                    ? logPostEvent(video.id, "like")
+                    : removePostEvent(video.id, "like"));
+                }
+                store.toast(willLike ? "Liked" : "Like removed");
               }}
               onSave={() => {
                 const willSave = !store.savedVideos[video.id];
                 store.toggleSavedVideo(video.id);
-                store.toast(
-                  willSave
-                    ? `Saved — more ${video.cuisine} in For You`
-                    : "Removed from Saved"
-                );
+                if (live && store.userId) {
+                  void (willSave
+                    ? logPostEvent(video.id, "save")
+                    : removePostEvent(video.id, "save"));
+                }
+                store.toast(willSave ? "Saved" : "Removed from Saved");
               }}
               onFollow={() => {
                 const willFollow = !store.following[video.creatorId];
                 store.toggleFollow(video.creatorId);
                 store.toast(
                   willFollow
-                    ? `Following @${creatorById(video.creatorId).handle} — their videos move up`
+                    ? `Following @${creatorById(video.creatorId).handle}`
                     : `Unfollowed @${creatorById(video.creatorId).handle}`
                 );
               }}
@@ -254,14 +533,31 @@ export default function Feed() {
         )}
       </div>
 
+      {live && <FollowPrompt />}
+
       {selected && (
         <>
-          <CommentsSheet open={sheet === "comments"} video={selected} onClose={() => setSheet(null)} />
+          <CommentsSheet
+            open={sheet === "comments"}
+            video={selected}
+            live={live}
+            userId={store.userId}
+            blocked={remoteBlocked}
+            onClose={() => setSheet(null)}
+          />
           <ShareSheet
             open={sheet === "share"}
             onClose={() => setSheet(null)}
             title={selected.caption}
             sponsored={selected.sponsored}
+            postId={live && isRealPostId(selected.id) ? selected.id : undefined}
+            duetsOff={selected.duetsOff}
+            authorId={live ? selected.creatorId : undefined}
+            authorHandle={creatorById(selected.creatorId).handle}
+            onNotInterested={() => {
+              setSignals(addNotInterested({ postId: selected.id }));
+              setQueue((prev) => prev.filter((entry) => entry.id !== selected.id));
+            }}
           />
         </>
       )}
@@ -277,18 +573,25 @@ export default function Feed() {
           setPaused(false);
           scroller.current?.scrollTo({ top: 0 });
           setSheet(null);
-          store.toast("For You re-ranked from your current taste");
+          store.toast("For You re-ranked");
         }}
         onReset={() => {
           store.resetTaste();
-          store.toast("Personalization reset — For You starts fresh");
+          store.toast("Personalization reset");
         }}
       />
     </div>
   );
 }
 
-function toVideo(post: MyPost, locationLabel: string): Video {
+const POST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Seed ids like v-kfc are demo videos, not posts in the database. */
+function isRealPostId(id: string): boolean {
+  return POST_ID.test(id);
+}
+
+function toVideo(post: MyPost): Video {
   return {
     id: post.id,
     poster: post.poster,
@@ -305,14 +608,50 @@ function toVideo(post: MyPost, locationLabel: string): Video {
     shares: 0,
     views: 0,
     duration: 30,
-    sound: "Original audio — dara.cooks",
-    locationLabel,
+    sound: "Original audio · dara.cooks",
+    locationLabel: post.locationLabel ?? "",
     posted: "now",
     recipeId: post.recipeId,
     spotId: post.spotId,
     productId: post.productId,
     sponsored: post.sponsored,
   };
+}
+
+/** Real uploaded clips play here; seeded prototypes stay as animated stills. */
+function ReelVideo({
+  src,
+  poster,
+  playing,
+  onClick,
+}: {
+  src: string;
+  poster: string;
+  playing: boolean;
+  onClick: () => void;
+}) {
+  const ref = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (playing) void el.play().catch(() => {});
+    else el.pause();
+  }, [playing]);
+
+  return (
+    <video
+      ref={ref}
+      src={src}
+      poster={poster}
+      className={`reel-media reel-video${playing ? "" : " is-paused"}`}
+      loop
+      muted
+      playsInline
+      preload="metadata"
+      onClick={onClick}
+    />
+  );
 }
 
 function Reel({
@@ -342,6 +681,7 @@ function Reel({
   isSaved: boolean;
   isFollowing: boolean;
 }) {
+  const { prefs } = useStore();
   const creator = creatorById(video.creatorId);
   const recipe = recipeById(video.recipeId);
   const spot = spotById(video.spotId);
@@ -372,7 +712,7 @@ function Reel({
       tapTimer.current = null;
       if (!isLiked) onLike();
       setBurst((b) => b + 1);
-      if (navigator.vibrate) navigator.vibrate(8);
+      if (prefs.haptics && navigator.vibrate) navigator.vibrate(8);
       return;
     }
     tapTimer.current = window.setTimeout(() => {
@@ -385,14 +725,23 @@ function Reel({
 
   return (
     <article className="reel" aria-label={`Video by ${creator.name}`}>
-      <img
-        src={video.poster}
-        alt=""
-        className={`reel-media${paused ? " is-paused" : ""}`}
-        style={{ animationPlayState: isActive && !paused ? "running" : "paused" }}
-        onClick={onMediaTap}
-        draggable={false}
-      />
+      {video.videoUrl ? (
+        <ReelVideo
+          src={video.videoUrl}
+          poster={video.poster}
+          playing={isActive && !paused}
+          onClick={onMediaTap}
+        />
+      ) : (
+        <img
+          src={video.poster}
+          alt=""
+          className={`reel-media${paused ? " is-paused" : ""}`}
+          style={{ animationPlayState: isActive && !paused ? "running" : "paused" }}
+          onClick={onMediaTap}
+          draggable={false}
+        />
+      )}
       <div className="reel-scrim" onClick={onMediaTap} />
       <div className="reel-top-fade" />
 
@@ -462,17 +811,18 @@ function Reel({
           <button className="reel-author" onClick={() => navigate(`creator/${creator.id}`)}>
             @{creator.handle} {creator.verified && <Verified />}
           </button>
+          {video.demo && <span className="demo-pill">Demo</span>}
           {spot ? (
             <button className="reel-place" onClick={() => navigate(`spot/${spot.id}`)}>
               <Icon name="pin" size={11} />
               <span>{spot.name}</span>
             </button>
-          ) : (
+          ) : video.locationLabel ? (
             <span className="reel-place">
               <Icon name="pin" size={11} />
               <span>{video.locationLabel}</span>
             </span>
-          )}
+          ) : null}
         </div>
 
         <div className="reel-caption-row">
@@ -503,11 +853,14 @@ function Reel({
         </div>
 
         <div className="reel-tags">
-          <Chip active>{video.cuisine}</Chip>
+          {video.cuisine && <Chip active>{video.cuisine}</Chip>}
           {video.diets.slice(0, 2).map((d) => (
             <Chip key={d}>{d}</Chip>
           ))}
           {video.price && <Chip>{priceLabel(video.price)}</Chip>}
+          {video.pricePerServing !== undefined && (
+            <Chip>${video.pricePerServing} a serving</Chip>
+          )}
           {video.rating && <Stars value={video.rating} />}
           {video.badges?.map((b) => (
             <span key={b} className="badge-honest">
@@ -546,24 +899,101 @@ function Reel({
   );
 }
 
-function CommentsSheet({ open, video, onClose }: { open: boolean; video: Video; onClose: () => void }) {
-  const { toast } = useStore();
-  const seeded = commentsFor(video.id);
+interface CommentView {
+  id: string;
+  author: string;
+  handle: string;
+  text: string;
+  time: string;
+  likes: number;
+  color?: string;
+}
+
+function CommentsSheet({
+  open,
+  video,
+  live,
+  userId,
+  blocked,
+  onClose,
+}: {
+  open: boolean;
+  video: Video;
+  live: boolean;
+  userId: string | null;
+  blocked: Record<string, boolean>;
+  onClose: () => void;
+}) {
+  const { toast, profile } = useStore();
+  const seeded = live ? [] : commentsFor(video.id);
   const [added, setAdded] = useState<Comment[]>([]);
+  const [remote, setRemote] = useState<FeedComment[]>([]);
   const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
   const [liked, setLiked] = useState<Record<string, boolean>>({});
   const creator = creatorById(video.creatorId);
 
-  const all = [...added, ...seeded];
+  // A real post's thread lives in the comments table, oldest first.
+  useEffect(() => {
+    if (!live || !open) return;
+    let active = true;
+    void fetchComments(video.id).then(({ comments }) => {
+      if (active) setRemote(comments);
+    });
+    return () => {
+      active = false;
+    };
+  }, [live, open, video.id]);
+
+  const list: CommentView[] = live
+    ? remote
+        .filter((c) => !blocked[c.authorId])
+        .map((c) => ({
+        id: c.id,
+        author: c.authorName,
+        handle: c.authorHandle,
+        text: c.body,
+        time: relativeTime(c.createdAt),
+        likes: 0,
+        color: c.authorColor,
+      }))
+    : [...added, ...seeded].map((c) => ({
+        id: c.id,
+        author: c.author,
+        handle: c.handle,
+        text: c.text,
+        time: c.time,
+        likes: c.likes,
+      }));
 
   const send = () => {
-    if (!text.trim()) return;
+    if (!text.trim() || sending) return;
+
+    if (live) {
+      if (!userId) {
+        toast("Sign in to comment");
+        return;
+      }
+      setSending(true);
+      void addComment(video.id, text, userId).then(({ comment, error }) => {
+        setSending(false);
+        if (error) {
+          toast(error);
+          return;
+        }
+        if (comment) setRemote((prev) => [...prev, comment]);
+        setText("");
+        toast("Comment posted");
+      });
+      return;
+    }
+
     setAdded((prev) => [
       {
         id: `new-${Date.now()}`,
         videoId: video.id,
-        author: "Dara Osei",
-        handle: "dara.cooks",
+        author: profile.displayName || "You",
+        handle: profile.username || "you",
         text: text.trim(),
         time: "now",
         likes: 0,
@@ -575,17 +1005,21 @@ function CommentsSheet({ open, video, onClose }: { open: boolean; video: Video; 
   };
 
   return (
-    <Sheet open={open} onClose={onClose} title={`${formatCount(video.comments + added.length)} comments`} full>
+    <Sheet open={open} onClose={onClose} title={`${formatCount(Math.max(video.comments, list.length))} comments`} full>
       <div className="comments">
         <div className="comments-list">
-          {all.length === 0 && (
+          {list.length === 0 && (
             <div className="comments-empty">
-              <p>Be the first to comment. Ask about the recipe — creators answer the top comment.</p>
+              <p>No comments yet.</p>
             </div>
           )}
-          {all.map((c) => (
+          {list.map((c) => (
             <div className="comment" key={c.id}>
-              <Avatar name={c.author} color={c.handle === creator.handle ? creator.color : "#6b5a4a"} size={34} />
+              <Avatar
+                name={c.author}
+                color={c.color ?? (c.handle === creator.handle ? creator.color : "#6b5a4a")}
+                size={34}
+              />
               <div className="comment-main">
                 <div className="comment-head">
                   <strong>@{c.handle}</strong>
@@ -608,6 +1042,9 @@ function CommentsSheet({ open, video, onClose }: { open: boolean; video: Video; 
           </div>
         </div>
 
+        {live && video.commentsOff ? (
+          <p className="fine-print comments-closed">Comments are off for this post.</p>
+        ) : (
         <form
           className="comment-composer"
           onSubmit={(e) => {
@@ -615,7 +1052,13 @@ function CommentsSheet({ open, video, onClose }: { open: boolean; video: Video; 
             send();
           }}
         >
-          <Avatar name="Dara Osei" color="#FF7A1A" size={32} />
+          <Avatar
+            name={profile.displayName || "You"}
+            color="#FF7A1A"
+            size={32}
+            src={profile.avatarPoster}
+            kind={profile.avatarKind}
+          />
           <input
             value={text}
             onChange={(e) => setText(e.target.value)}
@@ -626,6 +1069,7 @@ function CommentsSheet({ open, video, onClose }: { open: boolean; video: Video; 
             <Icon name="send" size={18} />
           </button>
         </form>
+        )}
       </div>
     </Sheet>
   );
@@ -648,11 +1092,6 @@ function TasteSheet({
   return (
     <Sheet open={open} onClose={onClose} title="Your For You" full>
       <div className="taste">
-        <p className="muted small">
-          Your feed is ranked from what you like, save and follow — not from a hidden model. Every interaction reshapes
-          the next videos, and the cards tell you why they're there.
-        </p>
-
         <div className="taste-stats">
           <div>
             <strong>{taste.likedCount}</strong>
@@ -674,7 +1113,7 @@ function TasteSheet({
 
         <h4 className="section-label">Cuisines you lean into</h4>
         {taste.cuisines.length === 0 ? (
-          <p className="muted small">Nothing yet. Like or save a video and this fills in immediately.</p>
+          <p className="muted small">No signals yet.</p>
         ) : (
           <div className="taste-bars">
             {taste.cuisines.slice(0, 5).map((c) => (
@@ -693,7 +1132,7 @@ function TasteSheet({
 
         <h4 className="section-label">Creators in your mix</h4>
         {taste.creators.length === 0 ? (
-          <p className="muted small">Follow a creator and their videos jump ahead in For You.</p>
+          <p className="muted small">No creators yet.</p>
         ) : (
           <div className="chip-row">
             {taste.creators.slice(0, 6).map((c) => (
@@ -704,27 +1143,6 @@ function TasteSheet({
           </div>
         )}
 
-        <div className="taste-how">
-          <div>
-            <Icon name="heart" size={16} />
-            <p>
-              <strong>Like</strong> weights that cuisine and creator, and the next cards re-rank.
-            </p>
-          </div>
-          <div>
-            <Icon name="bookmark" size={16} />
-            <p>
-              <strong>Save</strong> counts double — saving a recipe adds that cuisine to your taste.
-            </p>
-          </div>
-          <div>
-            <Icon name="users" size={16} />
-            <p>
-              <strong>Follow</strong> pushes new videos from that creator to the front of For You and Following.
-            </p>
-          </div>
-        </div>
-
         <div className="taste-actions">
           <button className="btn btn-primary" onClick={onRefresh}>
             <Icon name="sparkle" size={16} /> Re-rank my feed
@@ -733,10 +1151,7 @@ function TasteSheet({
             Reset personalization
           </button>
         </div>
-        <p className="fine-print">
-          Resetting clears your likes and follows — saves and your recipe box are kept. In production, this controls
-          feed ranking only; it never changes what other people see.
-        </p>
+        <p className="fine-print">Reset clears likes and follows. Saves and your recipe box stay.</p>
       </div>
     </Sheet>
   );

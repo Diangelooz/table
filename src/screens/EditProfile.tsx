@@ -1,28 +1,14 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { creators } from "../data";
 import { navigate } from "../router";
 import { useStore, type AvatarKind, type ProfileLink } from "../store";
 import { Avatar, Icon, ScreenHeader, Sheet } from "../ui";
-
-const photoLibrary = [
-  "/media/kfc.jpg",
-  "/media/birria.jpg",
-  "/media/tlayuda.jpg",
-  "/media/ube.jpg",
-  "/media/soulfood.jpg",
-  "/media/noodles.jpg",
-  "/media/smashburger.jpg",
-  "/media/ramen.jpg",
-];
-
-const videoLibrary: { src: string; kind: AvatarKind; length: string }[] = [
-  { src: "/media/ube.jpg", kind: "gif", length: "GIF" },
-  { src: "/media/truck.jpg", kind: "video", length: "VIDEO" },
-  { src: "/media/knife.jpg", kind: "video", length: "VIDEO" },
-  { src: "/media/birria.jpg", kind: "gif", length: "GIF" },
-  { src: "/media/soulfood.jpg", kind: "video", length: "VIDEO" },
-  { src: "/media/noodles.jpg", kind: "gif", length: "GIF" },
-];
+import {
+  MAX_AVATAR_VIDEO_SECONDS,
+  uploadAvatarPhoto,
+  uploadAvatarVideo,
+  uploadBannerPhoto,
+} from "../lib/media";
 
 const bannerColors = [
   "#ff7a1a",
@@ -57,7 +43,7 @@ function normalizePronouns(value: string): string {
 }
 
 export default function EditProfile() {
-  const { profile, updateProfile, toast } = useStore();
+  const { profile, updateProfile, saveProfile, toast, userId } = useStore();
   const [displayName, setDisplayName] = useState(profile.displayName);
   const [username, setUsername] = useState(profile.username);
   const [bio, setBio] = useState(profile.bio);
@@ -68,7 +54,12 @@ export default function EditProfile() {
   const [bannerColor, setBannerColor] = useState(profile.bannerColor);
   const [bannerImage, setBannerImage] = useState(profile.bannerImage);
   const [picker, setPicker] = useState<"avatar" | "banner" | null>(null);
-  const [mediaTab, setMediaTab] = useState<"photo" | "video">("photo");
+  const [avatarUploading, setAvatarUploading] = useState(false);
+  const [bannerUploading, setBannerUploading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const photoInput = useRef<HTMLInputElement>(null);
+  const videoInput = useRef<HTMLInputElement>(null);
+  const bannerInput = useRef<HTMLInputElement>(null);
 
   const nameLock = lockUntil(profile.displayNameUpdatedAt, 7);
   const handleLock = lockUntil(profile.usernameUpdatedAt, 30);
@@ -80,7 +71,66 @@ export default function EditProfile() {
     toast("Profile link copied");
   };
 
-  const save = () => {
+  const pickPhoto = async (file?: File) => {
+    if (!file) return;
+
+    setAvatarUploading(true);
+    try {
+      const media = await uploadAvatarPhoto(file, userId);
+      setAvatarPoster(media.url);
+      setAvatarKind(media.kind);
+      setPicker(null);
+      toast(media.remote ? "Profile photo updated" : "Photo updated in demo mode");
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Could not upload that photo");
+    } finally {
+      setAvatarUploading(false);
+      if (photoInput.current) photoInput.current.value = "";
+    }
+  };
+
+  const pickVideo = async (file?: File) => {
+    if (!file) return;
+
+    setAvatarUploading(true);
+    try {
+      const media = await uploadAvatarVideo(file, userId);
+      setAvatarPoster(media.url);
+      setAvatarKind("video");
+      setPicker(null);
+      toast(
+        media.remote
+          ? "Profile video updated, MP4 plays everywhere"
+          : "Video preview only, connect Supabase to upload"
+      );
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Could not upload that video");
+    } finally {
+      setAvatarUploading(false);
+      if (videoInput.current) videoInput.current.value = "";
+    }
+  };
+
+  const pickBanner = async (file?: File) => {
+    if (!file) return;
+
+    setBannerUploading(true);
+    try {
+      const media = await uploadBannerPhoto(file, userId);
+      setBannerImage(media.url);
+      setPicker(null);
+      toast(media.remote ? "Banner photo updated" : "Banner updated in demo mode");
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Could not upload that banner");
+    } finally {
+      setBannerUploading(false);
+      if (bannerInput.current) bannerInput.current.value = "";
+    }
+  };
+
+  const save = async () => {
+    if (saving || avatarUploading || bannerUploading) return;
+
     if (!displayName.trim()) {
       toast("Display name can't be empty");
       return;
@@ -89,7 +139,7 @@ export default function EditProfile() {
       toast("Usernames use 3–24 letters, numbers, dots or underscores");
       return;
     }
-    if (cleanHandle !== profile.username && creators.some((c) => c.handle === cleanHandle)) {
+    if (cleanHandle !== profile.username && creators.some((creator) => creator.handle === cleanHandle)) {
       toast("That username is already taken");
       return;
     }
@@ -97,6 +147,7 @@ export default function EditProfile() {
       toast("Bio is limited to 200 characters");
       return;
     }
+
     const cleanedLinks: ProfileLink[] = [];
     for (const link of links) {
       if (!link.label.trim() && !link.url.trim()) continue;
@@ -110,31 +161,72 @@ export default function EditProfile() {
       }
       cleanedLinks.push({ ...link, label: link.label.trim(), url: link.url.trim() });
     }
-    const finalPronouns = normalizePronouns(pronouns);
 
-    updateProfile({
+    // The database stamps the rename cooldowns, so they are not part of the patch.
+    const patch = {
       displayName: displayName.trim().slice(0, 30),
       username: cleanHandle,
       bio,
-      pronouns: finalPronouns,
+      pronouns: normalizePronouns(pronouns),
       links: cleanedLinks,
       avatarPoster,
       avatarKind,
       bannerColor,
       bannerImage,
-    });
+    };
+
+    setSaving(true);
+    const result = await saveProfile(patch);
+    setSaving(false);
+
+    if (result.error) {
+      toast(result.error);
+      return;
+    }
+
+    // A remote save already applied the authoritative row; demo mode is local only.
+    if (!result.applied) updateProfile(patch);
     toast("Profile updated");
     navigate("profile");
   };
 
   return (
     <div className="screen edit-profile">
+      <input
+        ref={photoInput}
+        className="sr-only"
+        type="file"
+        accept="image/jpeg,image/png,image/webp,image/gif"
+        aria-label="Upload profile photo"
+        onChange={(event) => void pickPhoto(event.target.files?.[0])}
+      />
+      <input
+        ref={videoInput}
+        className="sr-only"
+        type="file"
+        accept="video/mp4,video/webm,video/quicktime"
+        aria-label="Upload profile video"
+        onChange={(event) => void pickVideo(event.target.files?.[0])}
+      />
+      <input
+        ref={bannerInput}
+        className="sr-only"
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        aria-label="Upload banner photo"
+        onChange={(event) => void pickBanner(event.target.files?.[0])}
+      />
+
       <ScreenHeader
         title="Edit profile"
         onBack={() => navigate("profile")}
         right={
-          <button className="btn btn-primary btn-sm" onClick={save}>
-            Save
+          <button
+            className="btn btn-primary btn-sm"
+            disabled={saving || avatarUploading || bannerUploading}
+            onClick={() => void save()}
+          >
+            {saving ? "Saving…" : "Save"}
           </button>
         }
       />
@@ -153,9 +245,21 @@ export default function EditProfile() {
 
         <div className="edit-avatar-block">
           <div className="edit-avatar">
-            <Avatar name={displayName || "Your name"} color="#ff7a1a" size={92} ring src={avatarPoster} />
+            <Avatar
+              name={displayName || "Your name"}
+              color="#ff7a1a"
+              size={92}
+              ring
+              src={avatarPoster}
+              kind={avatarKind}
+            />
             {avatarKind !== "image" && (
               <span className="avatar-kind">{avatarKind === "gif" ? "GIF" : "VIDEO"}</span>
+            )}
+            {avatarUploading && (
+              <span className="avatar-loading">
+                <span className="spinner" />
+              </span>
             )}
             <button className="avatar-edit-btn" onClick={() => setPicker("avatar")} aria-label="Change profile picture">
               <Icon name="camera" size={16} />
@@ -163,7 +267,7 @@ export default function EditProfile() {
           </div>
           <div className="edit-avatar-copy">
             <strong>Profile picture</strong>
-            <span className="muted small">Photo, video or GIF</span>
+            <span className="muted small">Photo, GIF or 3s video</span>
             <div className="edit-avatar-actions">
               <button className="btn btn-ghost btn-sm" onClick={() => setPicker("avatar")}>
                 Change
@@ -192,9 +296,7 @@ export default function EditProfile() {
             onChange={(e) => setDisplayName(e.target.value)}
           />
           <span className="cooldown-note">
-            {nameLock
-              ? `You can change this again on ${formatDate(nameLock)}`
-              : "Display name can be changed every 7 days"}
+            {nameLock ? `Next change on ${formatDate(nameLock)}` : "Change every 7 days"}
           </span>
         </label>
 
@@ -207,9 +309,7 @@ export default function EditProfile() {
             placeholder="yourname"
           />
           <span className="cooldown-note">
-            {handleLock
-              ? `You can change this again on ${formatDate(handleLock)}`
-              : "Username can be changed every 30 days"}
+            {handleLock ? `Next change on ${formatDate(handleLock)}` : "Change every 30 days"}
           </span>
         </label>
 
@@ -244,18 +344,17 @@ export default function EditProfile() {
 
         <div className="field-block banner-controls">
           <span className="field-label">Banner style</span>
-          <p className="muted small">Pick a color or upload a banner image</p>
           <div className="color-row">
-            {bannerColors.map((c) => (
+            {bannerColors.map((color) => (
               <button
-                key={c}
-                className={`swatch${bannerColor === c && !bannerImage ? " active" : ""}`}
-                style={{ background: c }}
+                key={color}
+                className={`swatch${bannerColor === color && !bannerImage ? " active" : ""}`}
+                style={{ background: color }}
                 onClick={() => {
-                  setBannerColor(c);
+                  setBannerColor(color);
                   setBannerImage(null);
                 }}
-                aria-label={`Use ${c} banner`}
+                aria-label={`Use ${color} banner`}
               />
             ))}
             <label className="swatch custom" title="Pick a custom color">
@@ -277,7 +376,7 @@ export default function EditProfile() {
 
         <div className="field-block">
           <span className="field-label">Links</span>
-          <p className="muted small">Add up to 5</p>
+          <p className="muted small">Max 5</p>
           <div className="link-list">
             {links.map((link) => (
               <div className="link-edit" key={link.id}>
@@ -320,8 +419,12 @@ export default function EditProfile() {
           )}
         </div>
 
-        <button className="btn btn-primary btn-block" onClick={save}>
-          Save profile
+        <button
+          className="btn btn-primary btn-block"
+          disabled={saving || avatarUploading || bannerUploading}
+          onClick={() => void save()}
+        >
+          {saving ? "Saving…" : "Save profile"}
         </button>
       </div>
 
@@ -332,99 +435,80 @@ export default function EditProfile() {
         full
       >
         {picker === "avatar" && (
-          <div className="segmented full">
-            <button className={mediaTab === "photo" ? "active" : ""} onClick={() => setMediaTab("photo")}>
-              Photo
-            </button>
-            <button className={mediaTab === "video" ? "active" : ""} onClick={() => setMediaTab("video")}>
-              Video &amp; GIF
-            </button>
-          </div>
-        )}
-
-        {picker === "avatar" && (
-          <div className="picker-actions">
-            <button className="btn btn-ghost btn-sm" onClick={() => toast("Camera opened — photos or video")}>
-              <Icon name="camera" size={15} /> Take photo or video
-            </button>
-            <button className="btn btn-ghost btn-sm" onClick={() => toast("File picker opened — images, GIF, or a short clip")}>
-              <Icon name="plus" size={15} /> Upload file
-            </button>
-          </div>
+          <>
+            <div className="picker-actions">
+              <button
+                className="btn btn-ghost btn-sm"
+                disabled={avatarUploading}
+                onClick={() => photoInput.current?.click()}
+              >
+                <Icon name="camera" size={15} /> Upload photo
+              </button>
+              <button
+                className="btn btn-ghost btn-sm"
+                disabled={avatarUploading}
+                onClick={() => videoInput.current?.click()}
+              >
+                <Icon name="video" size={15} /> Upload 3-second video
+              </button>
+              {avatarPoster && (
+                <button
+                  className="btn btn-quiet btn-sm"
+                  disabled={avatarUploading}
+                  onClick={() => {
+                    setAvatarPoster(null);
+                    setAvatarKind("image");
+                  }}
+                >
+                  Remove
+                </button>
+              )}
+            </div>
+            <div className="crop-note">
+              <Icon name="camera" size={14} />
+              <span>
+                Photos are cropped square. Video must be {MAX_AVATAR_VIDEO_SECONDS} seconds or shorter.
+              </span>
+            </div>
+            {avatarUploading && (
+              <div className="upload-status">
+                <span className="spinner" /> Uploading…
+              </div>
+            )}
+          </>
         )}
 
         {picker === "banner" && (
-          <div className="picker-actions">
-            <button className="btn btn-ghost btn-sm" onClick={() => toast("Library opened — images only for banners")}>
-              <Icon name="plus" size={15} /> Choose from library
-            </button>
-            <button className="btn btn-ghost btn-sm" onClick={() => toast("Banner uploaded")}>
-              <Icon name="camera" size={15} /> Upload banner
-            </button>
-          </div>
-        )}
-
-        {picker === "avatar" ? (
-          mediaTab === "photo" ? (
-            <div className="media-grid">
-              {photoLibrary.map((src) => (
-                <button
-                  key={src}
-                  className={avatarPoster === src && avatarKind === "image" ? "active" : ""}
-                  onClick={() => {
-                    setAvatarPoster(src);
-                    setAvatarKind("image");
-                    setPicker(null);
-                    toast("Profile photo updated");
-                  }}
-                >
-                  <img src={src} alt="" />
-                </button>
-              ))}
-            </div>
-          ) : (
-            <>
-              <div className="crop-note">
-                <Icon name="camera" size={14} />
-                <span>Video can be up to 3 seconds long</span>
-              </div>
-              <div className="media-grid">
-                {videoLibrary.map((item) => (
-                  <button
-                    key={item.src + item.kind}
-                    className={avatarPoster === item.src && avatarKind === item.kind ? "active" : ""}
-                    onClick={() => {
-                      setAvatarPoster(item.src);
-                      setAvatarKind(item.kind);
-                      setPicker(null);
-                      toast(item.kind === "gif" ? "GIF profile picture set" : "Profile video set");
-                    }}
-                  >
-                    <img src={item.src} alt="" />
-                    <span>{item.length}</span>
-                  </button>
-                ))}
-              </div>
-            </>
-          )
-        ) : (
-          <div className="media-grid">
-            {photoLibrary.map((src) => (
+          <>
+            <div className="picker-actions">
               <button
-                key={src}
-                className={bannerImage === src ? "active" : ""}
-                onClick={() => {
-                  setBannerImage(src);
-                  setPicker(null);
-                  toast("Banner image updated");
-                }}
+                className="btn btn-ghost btn-sm"
+                disabled={bannerUploading}
+                onClick={() => bannerInput.current?.click()}
               >
-                <img src={src} alt="" />
+                <Icon name="camera" size={15} /> Upload banner photo
               </button>
-            ))}
-          </div>
+              {bannerImage && (
+                <button
+                  className="btn btn-quiet btn-sm"
+                  disabled={bannerUploading}
+                  onClick={() => setBannerImage(null)}
+                >
+                  Remove
+                </button>
+              )}
+            </div>
+            <div className="crop-note">
+              <Icon name="camera" size={14} />
+              <span>Banner photos are cropped to 1600 × 600.</span>
+            </div>
+            {bannerUploading && (
+              <div className="upload-status">
+                <span className="spinner" /> Uploading…
+              </div>
+            )}
+          </>
         )}
-
       </Sheet>
     </div>
   );

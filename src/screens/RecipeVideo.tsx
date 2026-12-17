@@ -14,7 +14,8 @@ import { goBack, navigate } from "../router";
 import { useStore } from "../store";
 import type { Ingredient } from "../types";
 import { Avatar, Chip, Icon, Sheet, Stars, Verified } from "../ui";
-import { formatCount, priceLabel, scaleQty } from "../utils";
+import { formatCount, priceLabel } from "../utils";
+import { distanceLabel, formatTemperature, ingredientLine, shownAmount } from "../units";
 import { ShareSheet } from "../sheets";
 
 const aisleOrder: Ingredient["aisle"][] = [
@@ -26,8 +27,12 @@ const aisleOrder: Ingredient["aisle"][] = [
   "Frozen",
 ];
 
+/** Real posts use a uuid. Seeded videos use ids like v-kfc. */
+const POST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export default function RecipeVideo({ id }: { id: string }) {
   const store = useStore();
+  const units = store.prefs.units;
   const video = videoById(id);
   const recipe = recipeById(video?.recipeId);
   const [servings, setServings] = useState(recipe?.servings ?? 2);
@@ -178,7 +183,7 @@ export default function RecipeVideo({ id }: { id: string }) {
                 <button
                   key={c.at}
                   className="chapter"
-                  onClick={() => store.toast(`Jumped to ${c.at} — ${c.label}`)}
+                  onClick={() => store.toast(`Jumped to ${c.at}, ${c.label}`)}
                 >
                   <span className="chapter-time">{c.at}</span>
                   <span>{c.label}</span>
@@ -186,7 +191,7 @@ export default function RecipeVideo({ id }: { id: string }) {
                 </button>
               ))}
             </div>
-            <button className="btn btn-ghost btn-block" onClick={() => store.toast("Chapter saved to your learning list")}>
+            <button className="btn btn-ghost btn-block" onClick={() => store.toast("Chapter saved")}>
               Save this tutorial
             </button>
           </section>
@@ -269,12 +274,13 @@ export default function RecipeVideo({ id }: { id: string }) {
               {recipe.ingredients.map((ing, i) => {
                 const key = `${recipe.id}:${i}`;
                 const done = Boolean(store.checked[key]);
+                const amount = shownAmount(ing.qty, ing.unit, factor, units.recipes);
                 return (
                   <li key={key}>
                     <button className={`ingredient${done ? " done" : ""}`} onClick={() => store.toggleChecked(key)}>
                       <span className="tick">{done && <Icon name="check" size={12} />}</span>
                       <span className="ingredient-text">
-                        {ing.qty !== null && <b>{scaleQty(ing.qty, factor)}</b>} {ing.unit} {ing.item}
+                        {ing.qty !== null && <b>{amount.qty}</b>} {amount.unit} {ing.item}
                       </span>
                       <span className="aisle">{ing.aisle}</span>
                     </button>
@@ -293,7 +299,7 @@ export default function RecipeVideo({ id }: { id: string }) {
               {recipe.steps.map((s, i) => (
                 <li key={i}>
                   <span className="step-num">{i + 1}</span>
-                  <p>{s}</p>
+                  <p>{formatTemperature(s, units.temperature)}</p>
                 </li>
               ))}
             </ol>
@@ -305,18 +311,15 @@ export default function RecipeVideo({ id }: { id: string }) {
               </p>
             </div>
 
-            <button className="btn btn-quiet btn-block" onClick={() => store.toast("Cook mode: screen stays awake, steps go full screen")}>
+            <button className="btn btn-quiet btn-block" onClick={() => store.toast("Cook mode on")}>
               Start cook mode
             </button>
           </section>
         ) : (
           <section className="card">
             <span className="eyebrow">No recipe attached</span>
-            <h2 className="no-recipe-title">This one is watch-and-learn</h2>
-            <p className="muted small">
-              The creator didn't attach a recipe card. You can ask for it in the comments — they get a notification for the
-              top comment.
-            </p>
+            <h2 className="no-recipe-title">Watch and learn</h2>
+            <p className="muted small">Ask in the comments.</p>
           </section>
         )}
 
@@ -351,7 +354,7 @@ export default function RecipeVideo({ id }: { id: string }) {
                 <span className="spot-mini-row">
                   <Stars value={spot.rating} count={spot.reviews} />
                   <span className={spot.openNow ? "open" : "closed"}>{spot.openNow ? "Open now" : "Closed"}</span>
-                  <span className="muted small">{spot.distanceKm} km</span>
+                  <span className="muted small">{distanceLabel(spot.distanceKm, units.distance)}</span>
                 </span>
               </span>
               <Icon name="chevron" size={16} />
@@ -433,9 +436,15 @@ export default function RecipeVideo({ id }: { id: string }) {
           <button className="btn btn-ghost" onClick={() => setShare(true)}>
             <Icon name="share" size={18} /> Share
           </button>
-          <button className="btn btn-ghost" onClick={() => store.toast("Reply recorded — post your duet from Create")}>
-            <Icon name="users" size={18} /> Duet
-          </button>
+          {POST_ID.test(video.id) && !video.duetsOff ? (
+            <button className="btn btn-ghost" onClick={() => navigate(`duet/${video.id}`)}>
+              <Icon name="users" size={18} /> Duet
+            </button>
+          ) : (
+            <button className="btn btn-ghost" onClick={() => store.toast("Reply recorded")}>
+              <Icon name="users" size={18} /> Duet
+            </button>
+          )}
         </div>
       </div>
 
@@ -457,11 +466,12 @@ export default function RecipeVideo({ id }: { id: string }) {
                   const idx = recipe.ingredients.indexOf(ing);
                   const key = `${recipe.id}:${idx}`;
                   const done = Boolean(store.checked[key]);
+                  const amount = shownAmount(ing.qty, ing.unit, factor, units.recipes);
                   return (
                     <button key={key} className={`grocery-item${done ? " done" : ""}`} onClick={() => store.toggleChecked(key)}>
                       <span className="tick">{done && <Icon name="check" size={12} />}</span>
                       <span>
-                        {ing.qty !== null && <b>{scaleQty(ing.qty, factor)}</b>} {ing.unit} {ing.item}
+                        {ing.qty !== null && <b>{amount.qty}</b>} {amount.unit} {ing.item}
                       </span>
                     </button>
                   );
@@ -473,7 +483,12 @@ export default function RecipeVideo({ id }: { id: string }) {
                 className="btn btn-ghost"
                 onClick={() => {
                   const text = grouped
-                    .map((g) => `${g.aisle}\n${g.items.map((i) => `- ${scaleQty(i.qty, factor)} ${i.unit} ${i.item}`).join("\n")}`)
+                    .map(
+                      (g) =>
+                        `${g.aisle}\n${g.items
+                          .map((i) => `- ${ingredientLine(i.qty, i.unit, i.item, factor, units.recipes)}`)
+                          .join("\n")}`
+                    )
                     .join("\n\n");
                   navigator.clipboard?.writeText(text).catch(() => {});
                   store.toast("Grocery list copied");
@@ -492,10 +507,7 @@ export default function RecipeVideo({ id }: { id: string }) {
                 <Icon name="cart" size={16} /> Add to Grocery
               </button>
             </div>
-            <p className="fine-print">
-              Grocery lists combine every recipe in your box, grouped by aisle. Prices are not included — this is a
-              shopping list, not a delivery order.
-            </p>
+            <p className="fine-print">Prices not included. This is a list, not an order.</p>
           </div>
         )}
       </Sheet>

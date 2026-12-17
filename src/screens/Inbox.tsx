@@ -1,5 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { creators, currentUserId } from "../data";
+import { fetchFollowers, relativeTime, type FollowUser } from "../lib/content";
+import { useNotifications, type AppNotification } from "../lib/notifications";
 import { navigate } from "../router";
 import { useStore } from "../store";
 import { Avatar, Chip, EmptyState, Icon, ScreenHeader, Sheet, Verified } from "../ui";
@@ -37,6 +39,32 @@ const inboxPeople: InboxAccount[] = [
 
 const peopleByHandle = new Map(inboxPeople.map((p) => [p.handle, p]));
 
+/**
+ * Signed in for real? Then followers come from the follows table and the
+ * prototype's cast never appears. Signed out keeps the demo inbox.
+ */
+function useFollowers(): { live: boolean; followers: FollowUser[] | null } {
+  const { authConfigured, signedIn, userId } = useStore();
+  const live = authConfigured && signedIn && Boolean(userId);
+  const [followers, setFollowers] = useState<FollowUser[] | null>(null);
+
+  useEffect(() => {
+    if (!live || !userId) {
+      setFollowers(null);
+      return;
+    }
+    let active = true;
+    void fetchFollowers(userId).then(({ users }) => {
+      if (active) setFollowers(users);
+    });
+    return () => {
+      active = false;
+    };
+  }, [live, userId]);
+
+  return { live, followers };
+}
+
 const activityFeed: {
   id: string;
   handle: string;
@@ -57,7 +85,7 @@ const activityFeed: {
     id: "a2",
     handle: "bodega.ben",
     action: "commented on your video",
-    detail: "“the ube ratio is perfect — saving this”",
+    detail: "“the ube ratio is perfect, saving this”",
     poster: "/media/ube.jpg",
     time: "14m",
   },
@@ -119,48 +147,13 @@ const activityFeed: {
 
 const newFollowerHandles = ["bodega.ben", "rosas.kitchen", "mimis.kitchen", "jules.cooks"];
 
-const requestHandles = ["bodega.ben", "rosas.kitchen", "jules.cooks"];
-
-const requestNotes: Record<string, string> = {
-  "bodega.ben": "saw your ube video — is the halaya homemade?",
-  "rosas.kitchen": "we're two blocks apart, collab?",
-  "jules.cooks": "sent you a knife sharpening clip",
-};
-
-const threads = [
-  { id: "t-maya", handle: "maya.eats", last: "wait, the gochujang ratio?", time: "2m", unread: 2 },
-  { id: "t-tom", handle: "knifework.tom", last: "Sent you a sharpening video", time: "1h", unread: 1 },
-  { id: "t-kayla", handle: "kayla.bakes", last: "those ube pancakes!!", time: "1d", unread: 0 },
-  { id: "t-nina", handle: "nina.finds", last: "truck moved to 5th ave, still cash only", time: "3d", unread: 0 },
-];
-
-const threadMessages: Record<string, { from: "them" | "me"; text: string; time: string }[]> = {
-  "t-maya": [
-    { from: "them", text: "ok the gochujang chicken — did you double fry?", time: "9:41" },
-    { from: "me", text: "yes! 165 then 190. the vodka batter is unreal", time: "9:42" },
-    { from: "them", text: "wait, the gochujang ratio?", time: "2m" },
-  ],
-  "t-tom": [
-    { from: "them", text: "Sent you a sharpening video", time: "1h" },
-    { from: "me", text: "watching now", time: "58m" },
-  ],
-  "t-kayla": [
-    { from: "them", text: "those ube pancakes!!", time: "1d" },
-    { from: "me", text: "halaya from Lola's, game changer", time: "1d" },
-  ],
-  "t-nina": [{ from: "them", text: "truck moved to 5th ave, still cash only", time: "3d" }],
-};
-
-const analyticsPosts = [
-  { poster: "/media/birria.jpg", label: "Birria test #3", views: 128400 },
-  { poster: "/media/tlayuda.jpg", label: "Comal night", views: 86400 },
-  { poster: "/media/noodles.jpg", label: "Chili oil, attempt 2", views: 54300 },
-];
-
 export default function Inbox() {
   const { profile, toast } = useStore();
+  const { live, followers } = useFollowers();
+  const { notifications, unread } = useNotifications();
   const [ageOpen, setAgeOpen] = useState(false);
-  const analyticsUnlocked = profile.followers >= 100;
+  // Real posts are their author's data, so a live account needs no follower gate.
+  const analyticsUnlocked = live || profile.followers >= 100;
   const followersOk = profile.followers >= 1000;
   const monetizationUnlocked = followersOk && profile.ageVerified;
 
@@ -176,53 +169,39 @@ export default function Inbox() {
           <span className="tool-body">
             <strong>Activity &amp; new followers</strong>
             <span className="muted small">
-              {activityFeed.length} updates · {newFollowerHandles.length} new followers
+              {live
+                ? followers === null
+                  ? "Loading your followers…"
+                  : unread > 0
+                    ? `${unread} new`
+                    : notifications.length > 0
+                      ? `${notifications.length} updates`
+                      : followers.length === 0
+                        ? "No activity yet"
+                        : `${followers.length} ${followers.length === 1 ? "follower" : "followers"}`
+                : `${activityFeed.length} updates · ${newFollowerHandles.length} new followers`}
             </span>
           </span>
-          <span className="activity-card-avatars">
-            {newFollowerHandles.slice(0, 3).map((h) => {
-              const p = peopleByHandle.get(h)!;
-              return <Avatar key={h} name={p.name} color={p.color} size={24} />;
-            })}
-          </span>
+          {live ? (
+            followers && followers.length > 0 ? (
+              <span className="activity-card-avatars">
+                {followers.slice(0, 3).map((f) => (
+                  <Avatar key={f.id} name={f.name} color={f.color} size={24} src={f.avatarUrl} />
+                ))}
+              </span>
+            ) : null
+          ) : (
+            <span className="activity-card-avatars">
+              {newFollowerHandles.slice(0, 3).map((h) => {
+                const p = peopleByHandle.get(h)!;
+                return <Avatar key={h} name={p.name} color={p.color} size={24} />;
+              })}
+            </span>
+          )}
           <Icon name="chevron" size={16} />
         </button>
 
-        <section className="inbox-messages">
-          <div className="section-title tight">
-            <h2>Messages</h2>
-          </div>
-          <button className="request-row" onClick={() => navigate("requests")}>
-            <span className="request-icon">
-              <Icon name="users" size={18} />
-            </span>
-            <span className="tool-body">
-              <strong>Message requests</strong>
-              <span className="muted small">From people you don't follow back</span>
-            </span>
-            <span className="count-badge">{requestHandles.length}</span>
-            <Icon name="chevron" size={16} />
-          </button>
-          <div className="dm-list">
-            {threads.map((t) => {
-              const p = peopleByHandle.get(t.handle)!;
-              return (
-                <button key={t.id} className="dm-row" onClick={() => navigate(`thread/${t.id}`)}>
-                  <Avatar name={p.name} color={p.color} size={46} />
-                  <span className="dm-body">
-                    <span className="dm-top">
-                      <strong>{p.name}</strong>
-                      <span className="dm-time">{t.time}</span>
-                    </span>
-                    <span className={`dm-last${t.unread ? " unread" : ""}`}>{t.last}</span>
-                  </span>
-                  {t.unread > 0 && <span className="unread-badge">{t.unread}</span>}
-                </button>
-              );
-            })}
-          </div>
-        </section>
-
+        
         <div className="section-title tight inbox-tools-title">
           <h2>Creator tools</h2>
         </div>
@@ -231,7 +210,7 @@ export default function Inbox() {
             className={`tool-card${analyticsUnlocked ? "" : " locked"}`}
             onClick={() => {
               if (analyticsUnlocked) navigate("analytics");
-              else toast("Analytics unlocks at 100 followers — keep posting");
+              else toast("Unlocks at 100 followers");
             }}
           >
             <span className="tool-icon">
@@ -241,7 +220,9 @@ export default function Inbox() {
               <strong>Analytics</strong>
               <span className="muted small">
                 {analyticsUnlocked
-                  ? `Views, saves and profile visits · ${formatCount(profile.followers)} followers`
+                  ? live
+                    ? "Views, likes, saves and comments"
+                    : `Views, saves and profile visits · ${formatCount(profile.followers)} followers`
                   : "Unlocks at 100 followers"}
               </span>
               {!analyticsUnlocked && (
@@ -301,8 +282,7 @@ export default function Inbox() {
 
 
         <p className="fine-print">
-          Analytics is visible only to you. Monetization requires 1,000 followers and an 18+ check — no brand
-          marketplace, and no payout until you connect an account.
+          Analytics is private. Monetization needs 1,000 followers, an 18+ check and a payout account.
         </p>
       </div>
 
@@ -312,7 +292,14 @@ export default function Inbox() {
 }
 
 export function ActivityScreen() {
-  const { following, toggleFollow, toast } = useStore();
+  const { following, toggleFollow, toast, prefs } = useStore();
+  const { live, followers } = useFollowers();
+  const {
+    notifications: notes,
+    loading: notesLoading,
+    unread: notesUnread,
+    markAllRead,
+  } = useNotifications();
   const [filterOpen, setFilterOpen] = useState(false);
   const [verifiedOnly, setVerifiedOnly] = useState(false);
   const [bigOnly, setBigOnly] = useState(false);
@@ -325,6 +312,35 @@ export function ActivityScreen() {
     if (bigOnly && p.followers < 10000) return false;
     return true;
   });
+
+  // Each switch in Settings hides its kind here. Likes and saves share one.
+  const visibleNotes = notes.filter((n) => {
+    if (n.kind === "follow") return prefs.notifications.followers;
+    if (n.kind === "comment") return prefs.notifications.replies;
+    return prefs.notifications.likes;
+  });
+
+  useEffect(() => {
+    if (live && notesUnread > 0) void markAllRead();
+    // markAllRead is guarded by the unread count it closes over.
+  }, [live, notesUnread]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const noteAction = (n: AppNotification) =>
+    n.kind === "follow"
+      ? "started following you"
+      : n.kind === "comment"
+        ? "commented"
+        : n.kind === "like"
+          ? "liked your post"
+          : "saved your post";
+
+  const openNote = (n: AppNotification) => {
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(n.actorId)) {
+      navigate(`creator/${n.actorId}`);
+    } else {
+      toast(`@${n.actorHandle}`);
+    }
+  };
 
   const openProfile = (p: InboxAccount) => {
     if (p.id.startsWith("c-")) navigate(`creator/${p.id}`);
@@ -342,14 +358,16 @@ export function ActivityScreen() {
         title="Activity & new followers"
         onBack={() => navigate("inbox")}
         right={
-          <button
-            className={`icon-btn filter-btn${filterCount ? " on" : ""}`}
-            onClick={() => setFilterOpen(true)}
-            aria-label="Filter activity"
-          >
-            <Icon name="filter" size={20} />
-            {filterCount > 0 && <span className="filter-count">{filterCount}</span>}
-          </button>
+          live ? undefined : (
+            <button
+              className={`icon-btn filter-btn${filterCount ? " on" : ""}`}
+              onClick={() => setFilterOpen(true)}
+              aria-label="Filter activity"
+            >
+              <Icon name="filter" size={20} />
+              {filterCount > 0 && <span className="filter-count">{filterCount}</span>}
+            </button>
+          )
         }
       />
 
@@ -357,28 +375,60 @@ export function ActivityScreen() {
         <div className="section-title tight">
           <h2>New followers</h2>
         </div>
-        <div className="new-followers">
-          {newFollowerHandles.map((h) => {
-            const p = peopleByHandle.get(h)!;
-            return (
-              <div className="follower-card" key={h}>
-                <button className="follower-id" onClick={() => openProfile(p)}>
-                  <Avatar name={p.name} color={p.color} size={48} ring />
-                  <span className="follower-name">@{p.handle}</span>
-                </button>
-                <button
-                  className={`follow-btn small${following[p.id] ? " following" : ""}`}
-                  onClick={() => {
-                    toggleFollow(p.id);
-                    toast(following[p.id] ? `Unfollowed @${p.handle}` : `Followed @${p.handle}`);
-                  }}
-                >
-                  {following[p.id] ? "Following" : "Follow back"}
-                </button>
-              </div>
-            );
-          })}
-        </div>
+        {live ? (
+          followers === null ? (
+            <p className="muted small">Loading your followers…</p>
+          ) : followers.length === 0 ? (
+            <EmptyState
+              icon="users"
+              title="No followers yet"
+              body="When someone follows you, they show up here so you can follow back."
+            />
+          ) : (
+            <div className="new-followers">
+              {followers.map((f) => (
+                <div className="follower-card" key={f.id}>
+                  <button className="follower-id" onClick={() => toast(`@${f.handle}`)}>
+                    <Avatar name={f.name} color={f.color} size={48} ring src={f.avatarUrl} />
+                    <span className="follower-name">@{f.handle}</span>
+                  </button>
+                  <button
+                    className={`follow-btn small${following[f.id] ? " following" : ""}`}
+                    onClick={() => {
+                      toggleFollow(f.id);
+                      toast(following[f.id] ? `Unfollowed @${f.handle}` : `Followed @${f.handle}`);
+                    }}
+                  >
+                    {following[f.id] ? "Following" : "Follow back"}
+                  </button>
+                </div>
+              ))}
+            </div>
+          )
+        ) : (
+          <div className="new-followers">
+            {newFollowerHandles.map((h) => {
+              const p = peopleByHandle.get(h)!;
+              return (
+                <div className="follower-card" key={h}>
+                  <button className="follower-id" onClick={() => openProfile(p)}>
+                    <Avatar name={p.name} color={p.color} size={48} ring />
+                    <span className="follower-name">@{p.handle}</span>
+                  </button>
+                  <button
+                    className={`follow-btn small${following[p.id] ? " following" : ""}`}
+                    onClick={() => {
+                      toggleFollow(p.id);
+                      toast(following[p.id] ? `Unfollowed @${p.handle}` : `Followed @${p.handle}`);
+                    }}
+                  >
+                    {following[p.id] ? "Following" : "Follow back"}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
 
         <div className="section-title activity-heading">
           <h2>Activity</h2>
@@ -402,6 +452,43 @@ export function ActivityScreen() {
             )}
           </div>
         )}
+        {live ? (
+          notesLoading ? (
+            <p className="muted small">Loading activity…</p>
+          ) : visibleNotes.length === 0 ? (
+            <EmptyState
+              icon="heart"
+              title="No activity yet"
+              body="Likes, comments and follows."
+            />
+          ) : (
+            <div className="activity-list">
+              {visibleNotes.map((n) => (
+                <button key={n.id} className="activity" onClick={() => openNote(n)}>
+                  <Avatar
+                    name={n.actorName}
+                    color={n.actorColor}
+                    size={40}
+                    src={n.actorAvatar}
+                    kind={n.actorAvatarKind}
+                  />
+                  <span className="activity-body">
+                    <span>
+                      <strong>@{n.actorHandle}</strong> {noteAction(n)}
+                    </span>
+                    {(n.kind === "comment" ? n.body : n.postCaption) && (
+                      <span className="muted small">
+                        {n.kind === "comment" ? `“${n.body}”` : n.postCaption}
+                      </span>
+                    )}
+                    <span className="activity-time">{relativeTime(n.createdAt)}</span>
+                  </span>
+                  {n.postPoster && <img src={n.postPoster} alt="" className="activity-thumb" />}
+                </button>
+              ))}
+            </div>
+          )
+        ) : (
         <div className="activity-list">
           {items.map((a) => {
             const p = peopleByHandle.get(a.handle)!;
@@ -420,7 +507,8 @@ export function ActivityScreen() {
             );
           })}
         </div>
-        {items.length === 0 && (
+        )}
+        {!live && items.length === 0 && (
           <EmptyState
             icon="filter"
             title="No activity matches"
@@ -465,114 +553,6 @@ export function ActivityScreen() {
   );
 }
 
-export function MessageRequests() {
-  const { toast } = useStore();
-  const [pending, setPending] = useState<string[]>(requestHandles);
-
-  const resolve = (handle: string, accepted: boolean) => {
-    setPending((prev) => prev.filter((h) => h !== handle));
-    toast(accepted ? "Request accepted — moved to Messages" : "Request declined");
-  };
-
-  return (
-    <div className="screen requests-screen">
-      <ScreenHeader title="Message requests" onBack={() => navigate("inbox")} />
-      <div className="inbox-body">
-        <p className="muted small requests-note">
-          People you don't follow back can send one request. Accepting moves them to Messages.
-        </p>
-        {pending.length === 0 ? (
-          <EmptyState
-            icon="send"
-            title="No requests"
-            body="New requests from people you don't follow back show up here."
-            action={
-              <button className="btn btn-primary" onClick={() => navigate("inbox")}>
-                Back to Inbox
-              </button>
-            }
-          />
-        ) : (
-          pending.map((h) => {
-            const p = peopleByHandle.get(h)!;
-            return (
-              <div className="request-card" key={h}>
-                <Avatar name={p.name} color={p.color} size={46} />
-                <div className="request-card-body">
-                  <span>
-                    @{p.handle} {p.verified && <Verified size={12} />}
-                  </span>
-                  <span className="muted small">
-                    {p.name} · {formatCount(p.followers)} followers
-                  </span>
-                  <span className="request-note">“{requestNotes[h]}”</span>
-                  <div className="request-card-actions">
-                    <button className="btn btn-ghost btn-sm" onClick={() => resolve(h, false)}>
-                      Decline
-                    </button>
-                    <button className="btn btn-primary btn-sm" onClick={() => resolve(h, true)}>
-                      Accept
-                    </button>
-                  </div>
-                </div>
-              </div>
-            );
-          })
-        )}
-      </div>
-    </div>
-  );
-}
-
-export function ThreadScreen({ id }: { id: string }) {
-  const thread = threads.find((t) => t.id === id) ?? threads[0];
-  const person = peopleByHandle.get(thread.handle)!;
-  const [messages, setMessages] = useState(() => threadMessages[thread.id] ?? []);
-  const [draft, setDraft] = useState("");
-
-  const send = () => {
-    const text = draft.trim();
-    if (!text) return;
-    setMessages((prev) => [...prev, { from: "me", text, time: "now" }]);
-    setDraft("");
-  };
-
-  return (
-    <div className="screen thread-screen">
-      <ScreenHeader title={person.name} subtitle={`@${person.handle}`} onBack={() => navigate("inbox")} />
-      <div className="thread">
-        <div className="thread-body">
-          {messages.map((m, i) => (
-            <div key={`${m.time}-${i}`} className={`bubble-row ${m.from}`}>
-              <div className={`bubble ${m.from}`}>
-                {m.text}
-                <span>{m.time}</span>
-              </div>
-            </div>
-          ))}
-        </div>
-        <form
-          className="thread-composer"
-          onSubmit={(e) => {
-            e.preventDefault();
-            send();
-          }}
-        >
-          <input
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            placeholder="Message"
-            aria-label={`Message @${person.handle}`}
-          />
-          <button className="send-btn" type="submit" disabled={!draft.trim()} aria-label="Send">
-            <Icon name="send" size={18} />
-          </button>
-        </form>
-      </div>
-    </div>
-  );
-}
-
 export function AgeVerifySheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { verifyAge, toast, profile } = useStore();
   const [dob, setDob] = useState("");
@@ -581,7 +561,7 @@ export function AgeVerifySheet({ open, onClose }: { open: boolean; onClose: () =
   const submit = () => {
     const result = verifyAge(dob);
     if (result.ok) {
-      toast("Age verified — monetization unlocked");
+      toast("Age verified, monetization unlocked");
       onClose();
     } else {
       toast(result.reason ?? "Could not verify that date");
@@ -591,151 +571,19 @@ export function AgeVerifySheet({ open, onClose }: { open: boolean; onClose: () =
   return (
     <Sheet open={open} onClose={onClose} title="Verify your age">
       <div className="age-verify">
-        <p className="muted small">
-          Monetization is only available to people 18 and older. We check your date of birth now; payouts may require
-          an ID check later. TABLE never stores your ID documents.
-        </p>
+        <p className="muted small">You must be 18 or older. Payouts may need an ID. TABLE does not store IDs.</p>
         <label className="field">
           <span>Date of birth</span>
           <input type="date" value={dob} max={today} min="1900-01-01" onChange={(e) => setDob(e.target.value)} />
         </label>
         {profile.birthYear && (
-          <p className="fine-print">Currently on file: born {profile.birthYear}. Verifying again replaces it.</p>
+          <p className="fine-print">On file: born {profile.birthYear}.</p>
         )}
         <button className="btn btn-primary btn-block" disabled={!dob} onClick={submit}>
           Verify age
         </button>
       </div>
     </Sheet>
-  );
-}
-
-export function AnalyticsScreen() {
-  const { profile } = useStore();
-  const unlocked = profile.followers >= 100;
-
-  if (!unlocked) {
-    return (
-      <div className="screen">
-        <ScreenHeader title="Analytics" subtitle="Private to you" onBack={() => navigate("inbox")} />
-        <EmptyState
-          icon="lock"
-          title="Analytics unlocks at 100 followers"
-          body={`You have ${profile.followers} followers. Once you reach 100, your views, saves and profile visits show up here.`}
-          action={
-            <button className="btn btn-primary" onClick={() => navigate("feed")}>
-              Back to the feed
-            </button>
-          }
-        />
-      </div>
-    );
-  }
-
-  return (
-    <div className="screen analytics-screen">
-      <ScreenHeader
-        title="Analytics"
-        subtitle={`Private to you · ${formatCount(profile.followers)} followers`}
-        onBack={() => navigate("inbox")}
-      />
-      <div className="inbox-body">
-        <div className="analytics-range">
-          <Chip active>Last 7 days</Chip>
-          <Chip>30 days</Chip>
-          <Chip>All time</Chip>
-        </div>
-
-        <div className="metric-grid">
-          <div className="metric">
-            <span>Video views</span>
-            <strong>1.28M</strong>
-            <span className="delta up">+18.4%</span>
-          </div>
-          <div className="metric">
-            <span>Likes</span>
-            <strong>96.4K</strong>
-            <span className="delta up">+9.1%</span>
-          </div>
-          <div className="metric">
-            <span>Saves</span>
-            <strong>84.3K</strong>
-            <span className="delta up">+31.2%</span>
-          </div>
-          <div className="metric">
-            <span>Profile visits</span>
-            <strong>12.8K</strong>
-            <span className="delta up">+4.6%</span>
-          </div>
-        </div>
-
-        <section className="card chart-card">
-          <div className="card-head">
-            <h3>Views this week</h3>
-            <span className="muted small">Peak: Saturday</span>
-          </div>
-          <div className="bar-chart">
-            {[
-              { d: "M", v: 42 },
-              { d: "T", v: 58 },
-              { d: "W", v: 36 },
-              { d: "T", v: 74 },
-              { d: "F", v: 63 },
-              { d: "S", v: 96 },
-              { d: "S", v: 68 },
-            ].map((b, i) => (
-              <div className="bar" key={i}>
-                <span style={{ height: `${b.v}%` }} />
-                <small>{b.d}</small>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        <section className="card">
-          <div className="card-head">
-            <h3>Top videos</h3>
-            <span className="muted small">Last 7 days</span>
-          </div>
-          {analyticsPosts.map((p, i) => (
-            <div className="top-video" key={p.label}>
-              <span className="rank-badge">{i + 1}</span>
-              <img src={p.poster} alt="" />
-              <div className="top-video-body">
-                <strong>{p.label}</strong>
-                <span className="muted small">
-                  {formatCount(p.views)} views · {formatCount(Math.round(p.views * 0.09))} saves
-                </span>
-                <span className="muted small">{formatCount(Math.round(p.views * 0.12))} profile visits</span>
-              </div>
-              <span className="muted small">{i === 0 ? "4.9%" : i === 1 ? "3.2%" : "2.1%"} save rate</span>
-            </div>
-          ))}
-        </section>
-
-        <section className="card">
-          <div className="card-head">
-            <h3>Who's watching</h3>
-            <span className="muted small">Top cities</span>
-          </div>
-          <div className="earn-row">
-            <span>Brooklyn, NY</span>
-            <strong>38%</strong>
-          </div>
-          <div className="earn-row">
-            <span>Queens, NY</span>
-            <strong>21%</strong>
-          </div>
-          <div className="earn-row">
-            <span>Los Angeles, CA</span>
-            <strong>12%</strong>
-          </div>
-          <p className="fine-print">
-            City-level only. We never reveal who watched your video, and viewer identities are not exposed in analytics.
-          </p>
-        </section>
-      </div>
-    </div>
   );
 }
 
@@ -749,7 +597,7 @@ export function MonetizationScreen() {
     <div className="screen monetization-screen">
       <ScreenHeader
         title="Monetization"
-        subtitle="Earn from your videos — no brand deals required."
+        subtitle="Earn from your videos."
         onBack={() => navigate("inbox")}
       />
       <div className="inbox-body">
@@ -757,9 +605,7 @@ export function MonetizationScreen() {
           <span className="eyebrow">{eligible ? "Active" : "Locked"}</span>
           <h2>{eligible ? "Your videos are earning" : "Reach 1,000 followers to turn this on"}</h2>
           <p className="muted small">
-            {eligible
-              ? "Rewards are calculated from qualified views on original videos, plus gifts from viewers."
-              : "TABLE pays creators directly for qualified views and gifts. We don't run a brand marketplace inside the app."}
+            {eligible ? "Paid from qualified views and viewer gifts." : "TABLE pays for views and gifts. No brand deals."}
           </p>
           {eligible && (
             <div className="mono-total">
@@ -788,7 +634,7 @@ export function MonetizationScreen() {
             <div>
               <strong>18+ age verification</strong>
               <span className="muted small">
-                {profile.ageVerified ? "Verified · you can receive payouts" : "Required before any earnings are paid"}
+                {profile.ageVerified ? "Verified" : "Required for payouts"}
               </span>
             </div>
             {!profile.ageVerified && (
@@ -803,7 +649,7 @@ export function MonetizationScreen() {
             </span>
             <div>
               <strong>Community guidelines</strong>
-              <span className="muted small">Good standing · no active violations</span>
+              <span className="muted small">Good standing</span>
             </div>
           </div>
         </section>
@@ -839,15 +685,14 @@ export function MonetizationScreen() {
               </div>
               <div className="earn-row">
                 <span>Platform fee</span>
-                <strong>—</strong>
+                <strong>-</strong>
               </div>
               <p className="fine-print">
-                Rewards count qualified views on original videos longer than one minute. Reposted or undisclosed
-                sponsored content does not qualify.
+                Only original videos over one minute count. Reposts and undisclosed sponsored content do not.
               </p>
             </section>
 
-            <button className="btn btn-primary btn-block" onClick={() => toast("Payout setup opened — Stripe handles identity")}>
+            <button className="btn btn-primary btn-block" onClick={() => toast("Payout setup opened")}>
               <Icon name="dollar" size={17} /> Set up payouts
             </button>
             <button className="btn btn-ghost btn-block" onClick={() => toast("Earnings history opened")}>
@@ -858,9 +703,7 @@ export function MonetizationScreen() {
           <div className="mono-locked">
             <Icon name="lock" size={20} />
             <p className="muted small">
-              {followersOk
-                ? "You've got the followers. Verify your age to activate monetization."
-                : "Keep posting — monetization activates automatically once you pass 1,000 followers and verify your age."}
+              {followersOk ? "Verify your age to activate monetization." : "Needs 1,000 followers and an 18+ check."}
             </p>
             {followersOk && (
               <button className="btn btn-primary btn-sm" onClick={() => setAgeOpen(true)}>
@@ -871,8 +714,7 @@ export function MonetizationScreen() {
         )}
 
         <p className="fine-print">
-          Payouts require an account with our payments partner and a tax form. TABLE never stores your ID documents,
-          and viewers never see your earnings.
+          Payouts need a payments account and a tax form. TABLE does not store IDs.
         </p>
       </div>
 

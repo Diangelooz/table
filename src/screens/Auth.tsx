@@ -1,32 +1,9 @@
 import { useState, type FormEvent } from "react";
-import { navigate } from "../router";
 import { useStore } from "../store";
+import { recordAgeCheck } from "../lib/account";
 import { Icon, Logo } from "../ui";
 
 type Mode = "signin" | "signup";
-
-function AppleMark() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path
-        fill="currentColor"
-        d="M17.05 20.28c-.98.95-2.05.8-3.08.35-1.09-.46-2.09-.48-3.24 0-1.44.62-2.2.44-3.06-.35C2.79 15.25 3.51 7.59 9.05 7.31c1.35.07 2.29.74 3.08.8 1.18-.24 2.31-.93 3.57-.84 1.51.12 2.65.72 3.4 1.8-3.12 1.87-2.38 5.98.48 7.13-.57 1.5-1.31 2.99-2.54 4.09l.01-.01zM12.03 7.25c-.15-2.23 1.66-4.07 3.74-4.25.29 2.58-2.34 4.5-3.74 4.25z"
-      />
-    </svg>
-  );
-}
-
-function FacebookMark() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <circle cx="12" cy="12" r="10" fill="#1877F2" />
-      <path
-        fill="#fff"
-        d="M13.6 21v-6.9h2.3l.35-2.65H13.6v-1.7c0-.77.21-1.29 1.31-1.29h1.4V6.08c-.24-.03-1.07-.1-2.04-.1-2.02 0-3.4 1.23-3.4 3.5v1.97H8.55v2.65h2.32V21z"
-      />
-    </svg>
-  );
-}
 
 function GoogleMark() {
   return (
@@ -51,39 +28,271 @@ function GoogleMark() {
   );
 }
 
+function isEmail(value: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}
+
 export default function Auth() {
-  const { signIn, toast } = useStore();
+  const {
+    authConfigured,
+    signInWithEmail,
+    signUpWithEmail,
+    signInWithGoogle,
+    resendVerification,
+    requestPasswordReset,
+    updatePassword,
+    passwordRecovery,
+    demoSignIn,
+    toast,
+  } = useStore();
   const [mode, setMode] = useState<Mode>("signin");
   const [name, setName] = useState("");
+  const [birthYear, setBirthYear] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [verifyingEmail, setVerifyingEmail] = useState<string | null>(null);
+  const [verificationSource, setVerificationSource] = useState<Mode>("signup");
+  const [newPassword, setNewPassword] = useState("");
 
-  const social = (provider: string) => {
-    signIn();
-    toast(`Signed in with ${provider}`);
-    navigate("feed");
-  };
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
     const mail = email.trim();
+
+    setFormError(null);
     if (mode === "signup" && !name.trim()) {
-      toast("Enter your name");
+      setFormError("Enter your name");
       return;
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) {
-      toast("Enter a valid email");
+    if (mode === "signup") {
+      const year = Number(birthYear);
+      const thisYear = new Date().getFullYear();
+      if (!Number.isInteger(year) || year < 1900 || year > thisYear) {
+        setFormError("Enter your birth year");
+        return;
+      }
+      if (thisYear - year < 13) {
+        setFormError("You must be 13 or older to use TABLE.");
+        return;
+      }
+    }
+    if (!isEmail(mail)) {
+      setFormError("Enter a valid email");
       return;
     }
     if (password.length < 6) {
-      toast("Password must be at least 6 characters");
+      setFormError("Password must be at least 6 characters");
       return;
     }
-    signIn(mode === "signup" ? name.trim() : undefined);
-    toast(mode === "signup" ? "Account created" : "Signed in");
-    navigate("feed");
+
+    setSubmitting(true);
+    try {
+      const result =
+        mode === "signup"
+          ? await signUpWithEmail(name.trim(), mail, password)
+          : await signInWithEmail(mail, password);
+
+      // An unconfirmed sign-in lands here too: open the verification screen
+      // instead of leaving the user on a dead-end error.
+      if (result.needsVerification) {
+        setVerifyingEmail(mail);
+        setVerificationSource(mode);
+        setPassword("");
+        return;
+      }
+      if (result.error) {
+        setFormError(result.error);
+        return;
+      }
+      // Stamp the check on the new profile. With email confirmation on there is
+      // no session yet, so the AgeGate asks again after the first sign in.
+      if (mode === "signup") {
+        const age = await recordAgeCheck(Number(birthYear));
+        if (age.error && /13 or older/i.test(age.error)) {
+          setFormError(age.error);
+          return;
+        }
+      }
+      // A successful session is picked up by the store and the app moves to the feed.
+    } finally {
+      setSubmitting(false);
+    }
   };
+
+  const google = async () => {
+    setFormError(null);
+    setSubmitting(true);
+    try {
+      const result = await signInWithGoogle();
+      if (result.error) setFormError(result.error);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const forgot = async () => {
+    const mail = email.trim();
+    if (!isEmail(mail)) {
+      setFormError("Enter your email first.");
+      return;
+    }
+
+    setFormError(null);
+    setSubmitting(true);
+    try {
+      const result = await requestPasswordReset(mail);
+      if (result.error) setFormError(result.error);
+      else toast("Password reset link sent");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const resend = async () => {
+    if (!verifyingEmail) return;
+
+    setFormError(null);
+    setSubmitting(true);
+    try {
+      const result = await resendVerification(verifyingEmail);
+      if (result.error) setFormError(result.error);
+      else toast("Confirmation email sent again");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const switchMode = () => {
+    setMode((current) => (current === "signin" ? "signup" : "signin"));
+    setFormError(null);
+  };
+
+  if (!authConfigured) {
+    return (
+      <div className="screen auth-screen">
+        <div className="auth-top">
+          <Logo size={54} />
+          <h1>Connect Supabase</h1>
+        </div>
+
+        <div className="auth-setup">
+          <p>Add these to <code>.env.local</code>, then restart the dev server.</p>
+          <pre>VITE_SUPABASE_URL=...</pre>
+          <pre>VITE_SUPABASE_PUBLISHABLE_KEY=...</pre>
+          <p className="muted small">
+            Run <code>supabase/migrations/0001_profiles.sql</code>, then enable Email and Google in the
+            Supabase dashboard.
+          </p>
+          <button className="btn btn-primary btn-block" onClick={() => demoSignIn()}>
+            Preview in demo mode
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (passwordRecovery) {
+    const recover = async (event: FormEvent) => {
+      event.preventDefault();
+      setFormError(null);
+      if (newPassword.length < 6) {
+        setFormError("Password must be at least 6 characters");
+        return;
+      }
+
+      setSubmitting(true);
+      try {
+        const result = await updatePassword(newPassword);
+        if (result.error) setFormError(result.error);
+        else toast("Password updated");
+      } finally {
+        setSubmitting(false);
+      }
+    };
+
+    return (
+      <div className="screen auth-screen">
+        <div className="auth-top">
+          <Logo size={54} />
+          <h1>Set a new password</h1>
+        </div>
+
+        <form className="auth-form" noValidate onSubmit={recover}>
+          <label className="field">
+            <span>New password</span>
+            <input
+              type={showPassword ? "text" : "password"}
+              name="new-password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              autoComplete="new-password"
+              disabled={submitting}
+            />
+          </label>
+          {formError && (
+            <p className="auth-error" role="alert">
+              {formError}
+            </p>
+          )}
+          <button className="btn btn-primary btn-block auth-submit" type="submit" disabled={submitting}>
+            {submitting ? "Updating…" : "Update password"}
+          </button>
+        </form>
+      </div>
+    );
+  }
+
+  if (verifyingEmail) {
+    return (
+      <div className="screen auth-screen">
+        <div className="auth-top">
+          <Logo size={54} />
+          <h1>Check your email</h1>
+        </div>
+
+        <div className="auth-verify">
+          <span className="auth-verify-icon">
+            <Icon name="send" size={24} />
+          </span>
+          <p>
+            {verificationSource === "signin" ? (
+              <>
+                Not confirmed. Open the link sent to <strong>{verifyingEmail}</strong>.
+              </>
+            ) : (
+              <>
+                Link sent to <strong>{verifyingEmail}</strong>.
+              </>
+            )}
+          </p>
+          <p className="muted small">Open it in this browser. Check spam.</p>
+          {formError && (
+            <p className="auth-error" role="alert">
+              {formError}
+            </p>
+          )}
+          <button
+            className="btn btn-primary btn-block"
+            disabled={submitting}
+            onClick={() => void resend()}
+          >
+            {submitting ? "Sending…" : "Resend email"}
+          </button>
+          <button
+            className="btn btn-ghost btn-block"
+            onClick={() => {
+              setVerifyingEmail(null);
+              setFormError(null);
+            }}
+          >
+            Use a different email
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="screen auth-screen">
@@ -93,15 +302,7 @@ export default function Auth() {
       </div>
 
       <div className="auth-social">
-        <button type="button" className="social-btn" onClick={() => social("Apple")}>
-          <AppleMark />
-          Continue with Apple
-        </button>
-        <button type="button" className="social-btn" onClick={() => social("Facebook")}>
-          <FacebookMark />
-          Continue with Facebook
-        </button>
-        <button type="button" className="social-btn" onClick={() => social("Google")}>
+        <button type="button" className="social-btn" disabled={submitting} onClick={() => void google()}>
           <GoogleMark />
           Continue with Google
         </button>
@@ -113,10 +314,33 @@ export default function Auth() {
 
       <form className="auth-form" noValidate onSubmit={submit}>
         {mode === "signup" && (
-          <label className="field">
-            <span>Name</span>
-            <input name="name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />
-          </label>
+          <>
+            <label className="field">
+              <span>Name</span>
+              <input
+                name="name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                autoComplete="name"
+                disabled={submitting}
+              />
+            </label>
+            <label className="field">
+              <span>Birth year</span>
+              <input
+                type="number"
+                inputMode="numeric"
+                name="birth-year"
+                min={1900}
+                max={new Date().getFullYear()}
+                value={birthYear}
+                onChange={(e) => setBirthYear(e.target.value)}
+                autoComplete="bday-year"
+                disabled={submitting}
+                placeholder="1996"
+              />
+            </label>
+          </>
         )}
         <label className="field">
           <span>Email</span>
@@ -127,6 +351,7 @@ export default function Auth() {
             onChange={(e) => setEmail(e.target.value)}
             placeholder="you@example.com"
             autoComplete="email"
+            disabled={submitting}
           />
         </label>
         <label className="field">
@@ -138,11 +363,12 @@ export default function Auth() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               autoComplete={mode === "signin" ? "current-password" : "new-password"}
+              disabled={submitting}
             />
             <button
               type="button"
               className="auth-eye"
-              onClick={() => setShowPassword((v) => !v)}
+              onClick={() => setShowPassword((value) => !value)}
               aria-label={showPassword ? "Hide password" : "Show password"}
             >
               <Icon name="eye" size={17} />
@@ -150,20 +376,26 @@ export default function Auth() {
           </span>
         </label>
 
+        {formError && (
+          <p className="auth-error" role="alert">
+            {formError}
+          </p>
+        )}
+
         {mode === "signin" && (
-          <button type="button" className="auth-forgot" onClick={() => toast("Password reset link sent")}>
+          <button type="button" className="auth-forgot" disabled={submitting} onClick={() => void forgot()}>
             Forgot password?
           </button>
         )}
 
-        <button className="btn btn-primary btn-block auth-submit" type="submit">
-          {mode === "signin" ? "Sign in" : "Create account"}
+        <button className="btn btn-primary btn-block auth-submit" type="submit" disabled={submitting}>
+          {submitting ? (mode === "signin" ? "Signing in…" : "Creating…") : mode === "signin" ? "Sign in" : "Create account"}
         </button>
       </form>
 
       <p className="auth-switch">
         {mode === "signin" ? "New here?" : "Already have an account?"}{" "}
-        <button type="button" onClick={() => setMode(mode === "signin" ? "signup" : "signin")}>
+        <button type="button" onClick={switchMode} disabled={submitting}>
           {mode === "signin" ? "Create an account" : "Sign in"}
         </button>
       </p>

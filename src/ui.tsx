@@ -19,6 +19,12 @@ const paths: Record<string, ReactNode> = {
     </>
   ),
   plus: <path d="M12 5v14M5 12h14" />,
+  copy: (
+    <>
+      <rect x="8.5" y="8.5" width="12" height="12" rx="2.2" />
+      <path d="M15.5 8.5V6.7a2.2 2.2 0 0 0-2.2-2.2H6.7a2.2 2.2 0 0 0-2.2 2.2v6.6a2.2 2.2 0 0 0 2.2 2.2h1.8" />
+    </>
+  ),
   bookmark: <path d="M6.5 4.5h11v16l-5.5-4-5.5 4z" />,
   video: (
     <>
@@ -73,8 +79,76 @@ const paths: Record<string, ReactNode> = {
   pause: <path d="M8.5 5.5v13M15.5 5.5v13" />,
   back: <path d="M15 4.5 7.5 12l7.5 7.5" />,
   close: <path d="M5.5 5.5l13 13M18.5 5.5l-13 13" />,
+  stepBack: (
+    <>
+      <path d="M6 5v14" />
+      <path d="M18.5 5.5 9 12l9.5 6.5z" />
+    </>
+  ),
+  stepForward: (
+    <>
+      <path d="M18 5v14" />
+      <path d="M5.5 5.5 15 12l-9.5 6.5z" />
+    </>
+  ),
+  expand: <path d="M4 9V4.5h5M20 9V4.5h-5M4 15v4.5h5M20 15v4.5h-5" />,
+  scissors: (
+    <>
+      <circle cx="6" cy="6.5" r="2.4" />
+      <circle cx="6" cy="17.5" r="2.4" />
+      <path d="M8.1 8.2 19.5 18.4M8.1 15.8 19.5 5.6" />
+    </>
+  ),
+  trash: (
+    <>
+      <path d="M4.5 7h15" />
+      <path d="M9.5 7V4.6h5V7" />
+      <path d="m6.8 7 .9 12.6h8.6L17.2 7" />
+      <path d="M10.3 10.8v5.4M13.7 10.8v5.4" />
+    </>
+  ),
   check: <path d="m4.5 12.5 5 5 10-11" />,
   filter: <path d="M3.5 6h17M6.5 12h11M10 18h4" />,
+  magnet: (
+    <>
+      <path d="M6.5 3.5v8a5.5 5.5 0 0 0 11 0v-8" />
+      <path d="M6.5 8h4M13.5 8h4" />
+      <path d="M6.5 3.5h4M13.5 3.5h4" />
+    </>
+  ),
+  sliders: (
+    <>
+      <path d="M4 7.5h8M18 7.5h2M4 16.5h4M14 16.5h6" />
+      <circle cx="15" cy="7.5" r="2.2" />
+      <circle cx="11" cy="16.5" r="2.2" />
+    </>
+  ),
+  text: (
+    <>
+      <path d="M5 5.5h14M12 5.5v13" />
+      <path d="M9 18.5h6" />
+    </>
+  ),
+  transitions: (
+    <>
+      <rect x="3" y="4.5" width="8.5" height="15" rx="2" />
+      <path d="M14 9.5 20.5 12 14 14.5z" />
+    </>
+  ),
+  mic: (
+    <>
+      <rect x="9.2" y="3" width="5.6" height="10.4" rx="2.8" />
+      <path d="M18.4 10.6v.9a6.4 6.4 0 0 1-12.8 0v-.9" />
+      <path d="M12 17.9v3" />
+    </>
+  ),
+  note: (
+    <>
+      <path d="M9 18V5.6l10-2v12.6" />
+      <circle cx="6.6" cy="18" r="2.4" />
+      <circle cx="16.6" cy="16.2" r="2.4" />
+    </>
+  ),
   map: <path d="M9 3.5 3.5 5.8v14.7L9 18.2l6 2.3 5.5-2.3V3.5L15 5.8zM9 3.5v14.7M15 5.8v14.7" />,
   list: <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />,
   flame: <path d="M12 21c3.6 0 6-2.3 6-5.6 0-4.6-4.2-5.6-3.4-11.4-3 1.3-5.1 4-5.1 6.5 0 1.4-.7 2-1.6 2-.9 0-1.4-.7-1.5-1.6C5.2 12 6 15.4 6 15.4 6 18.7 8.4 21 12 21Z" />,
@@ -117,6 +191,32 @@ const paths: Record<string, ReactNode> = {
       <circle cx="12" cy="14" r="3.3" />
     </>
   ),
+  clapper: (
+    <>
+      <path d="M3.6 9.4h16.8v10.2H3.6z" />
+      <path d="m3.6 9.4 1.1-4.1 16.7 1.5-.9 2.6z" />
+      <path d="m7.7 5.8 1.7 3M11.9 6.1l1.7 3M16.1 6.5l1.7 3" />
+    </>
+  ),
+  gauge: (
+    <>
+      <path d="M4.2 17.6a8.4 8.4 0 1 1 15.6 0" />
+      <path d="m12 14.2 3.9-4.1" />
+      <circle cx="12" cy="14.9" r="1.3" />
+    </>
+  ),
+  undo: (
+    <>
+      <path d="M9 5 4.5 9.5 9 14" />
+      <path d="M4.5 9.5H14a5.5 5.5 0 0 1 0 11h-3" />
+    </>
+  ),
+  redo: (
+    <>
+      <path d="M15 5 19.5 9.5 15 14" />
+      <path d="M19.5 9.5H10a5.5 5.5 0 0 0 0 11h3" />
+    </>
+  ),
   tag: (
     <>
       <path d="M3.5 11.5v-7h7L20 14l-6.5 6.5z" />
@@ -127,8 +227,11 @@ const paths: Record<string, ReactNode> = {
   bell: <path d="M6.5 17V11a5.5 5.5 0 0 1 11 0v6M4.5 17h15M10 20h4" />,
   settings: (
     <>
-      <circle cx="12" cy="12" r="3" />
-      <path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7" />
+      <path
+        fill="none"
+        d="M22.88 9.79 L22.88 14.21 L19.86 14.96 L19.65 15.47 L21.25 18.13 L18.13 21.25 L15.47 19.65 L14.96 19.86 L14.21 22.88 L9.79 22.88 L9.04 19.86 L8.53 19.65 L5.87 21.25 L2.75 18.13 L4.35 15.47 L4.14 14.96 L1.12 14.21 L1.12 9.79 L4.14 9.04 L4.35 8.53 L2.75 5.87 L5.87 2.75 L8.53 4.35 L9.04 4.14 L9.79 1.12 L14.21 1.12 L14.96 4.14 L15.47 4.35 L18.13 2.75 L21.25 5.87 L19.65 8.53 L19.86 9.04 Z"
+      />
+      <circle cx="12" cy="12" r="3.3" fill="none" />
     </>
   ),
   chevron: <path d="m9 5 7 7-7 7" />,
@@ -140,6 +243,13 @@ const paths: Record<string, ReactNode> = {
     </>
   ),
   utensils: <path d="M7 3v7a2.5 2.5 0 0 0 5 0V3M9.5 10v11M17 3c-1.6 1.6-2 3.2-2 5.5 0 1.7.8 2.5 2 2.5s2-.8 2-2.5C19 6.2 18.6 4.6 17 3zM17 11v10" />,
+  userBlocked: (
+    <>
+      <circle cx="12" cy="8.6" r="3.7" />
+      <path d="M4.8 20c.6-3.7 3.6-5.6 7.2-5.6s6.6 1.9 7.2 5.6" />
+      <path d="M5.2 19.4 18.8 4.6" />
+    </>
+  ),
 };
 
 export type IconName = keyof typeof paths;
@@ -185,32 +295,56 @@ export function Logo({ size = 30, className }: { size?: number; className?: stri
       role="img"
       aria-label="TABLE"
     >
-      <g className="logo-ink">
-        <rect x="10" y="45" width="8" height="48.5" rx="4" />
-        <rect x="102" y="45" width="8" height="48.5" rx="4" />
-        <rect x="56" y="69" width="8" height="44" rx="4" />
-        <path d="M8 35 57.6 61.2Q60 62.5 62.4 61.2L112 35V46.5L62.4 72.8Q60 74.1 57.6 72.8L8 46.5Z" />
-        <rect x="-37" y="-37" width="74" height="74" rx="6" transform="translate(60 32) scale(1 0.507) rotate(45)" />
-      </g>
+      <rect
+        className="logo-ink"
+        x="-38.65"
+        y="-38.65"
+        width="77.3"
+        height="77.3"
+        rx="6"
+        transform="translate(59 36.4) scale(1 0.542) rotate(45)"
+      />
       <rect
         className="logo-paper"
-        x="-31"
-        y="-31"
-        width="62"
-        height="62"
-        rx="4.5"
-        transform="translate(60 32) scale(1 0.44) rotate(45)"
+        x="-33.1"
+        y="-33.1"
+        width="66.2"
+        height="66.2"
+        rx="3.4"
+        transform="translate(59 36.4) scale(1 0.52) rotate(45)"
       />
-      <ellipse className="logo-paper" cx="60" cy="32" rx="24.5" ry="17.8" />
-      <ellipse className="logo-ring" cx="60" cy="32" rx="18" ry="12.2" strokeWidth="3" />
-      <g className="logo-ink" transform="rotate(-33 60 32)">
-        <rect x="51.2" y="17" width="1.8" height="6" rx="0.9" />
-        <rect x="53.8" y="17" width="1.8" height="6" rx="0.9" />
-        <rect x="56.4" y="17" width="1.8" height="6" rx="0.9" />
-        <path d="M51.2 22h7v4.2a3.5 3.5 0 0 1-7 0Z" />
-        <rect x="53.7" y="25.8" width="2" height="16.2" rx="1" />
-        <ellipse cx="67.8" cy="21.2" rx="4.6" ry="6.2" />
-        <rect x="66.7" y="25.4" width="2.2" height="16.6" rx="1.1" />
+      <g className="logo-ink">
+        <path d="M6.8 38.6 56.2 66.4Q59 68 61.8 66.4L111.2 38.6V49.1L61.8 77Q59 78.6 56.2 77L6.8 49.1Z" />
+        <rect x="9.3" y="44" width="7" height="53" rx="3.5" />
+        <rect x="101.7" y="44" width="7" height="53" rx="3.5" />
+        <rect x="55.4" y="72" width="7.2" height="43.2" rx="3.6" />
+      </g>
+      <circle className="logo-ring" cx="60" cy="38.9" r="17" strokeWidth="2.8" />
+      <g transform="translate(60 38.9) rotate(-22)">
+        <g className="logo-halo" strokeWidth="2.2" strokeLinejoin="round">
+          <g transform="translate(-5 0)">
+            <rect x="-2.95" y="-22.4" width="1.3" height="9.2" rx="0.65" />
+            <rect x="-0.65" y="-22.4" width="1.3" height="9.2" rx="0.65" />
+            <rect x="1.65" y="-22.4" width="1.3" height="9.2" rx="0.65" />
+            <path d="M-2.95-15.6C-2.95-13.4-2.05-12.4-1.5-11.9C-1.33-11.7-1.25-11.35-1.25-10.9V8.95C-1.25 9.65-0.69 10.2 0 10.2C0.69 10.2 1.25 9.65 1.25 8.95V-10.9C1.25-11.35 1.33-11.7 1.5-11.9C2.05-12.4 2.95-13.4 2.95-15.6Z" />
+          </g>
+          <g transform="translate(8.8 0)">
+            <ellipse cx="0" cy="-15.2" rx="4.8" ry="6.2" />
+            <rect x="-1.25" y="-12.3" width="2.5" height="22.5" rx="1.25" />
+          </g>
+        </g>
+        <g className="logo-ink">
+          <g transform="translate(-5 0)">
+            <rect x="-2.95" y="-22.4" width="1.3" height="9.2" rx="0.65" />
+            <rect x="-0.65" y="-22.4" width="1.3" height="9.2" rx="0.65" />
+            <rect x="1.65" y="-22.4" width="1.3" height="9.2" rx="0.65" />
+            <path d="M-2.95-15.6C-2.95-13.4-2.05-12.4-1.5-11.9C-1.33-11.7-1.25-11.35-1.25-10.9V8.95C-1.25 9.65-0.69 10.2 0 10.2C0.69 10.2 1.25 9.65 1.25 8.95V-10.9C1.25-11.35 1.33-11.7 1.5-11.9C2.05-12.4 2.95-13.4 2.95-15.6Z" />
+          </g>
+          <g transform="translate(8.8 0)">
+            <ellipse cx="0" cy="-15.2" rx="4.8" ry="6.2" />
+            <rect x="-1.25" y="-12.3" width="2.5" height="22.5" rx="1.25" />
+          </g>
+        </g>
       </g>
     </svg>
   );
@@ -234,12 +368,14 @@ export function Avatar({
   size = 40,
   ring = false,
   src,
+  kind = "image",
 }: {
   name: string;
   color: string;
   size?: number;
   ring?: boolean;
   src?: string | null;
+  kind?: "image" | "video" | "gif";
 }) {
   const initials = name
     .split(" ")
@@ -256,7 +392,15 @@ export function Avatar({
         background: `linear-gradient(145deg, ${color}, ${color}99 55%, #232329)`,
       }}
     >
-      {src ? <img src={src} alt="" /> : initials}
+      {src ? (
+        kind === "video" ? (
+          <video className="avatar-media" src={src} autoPlay muted loop playsInline aria-hidden="true" />
+        ) : (
+          <img src={src} alt="" />
+        )
+      ) : (
+        initials
+      )}
     </span>
   );
 }
@@ -400,7 +544,7 @@ export function EmptyState({
 }: {
   icon?: IconName;
   title: string;
-  body: string;
+  body?: string;
   action?: ReactNode;
 }) {
   return (
@@ -409,7 +553,7 @@ export function EmptyState({
         <Icon name={icon} size={26} />
       </span>
       <h3>{title}</h3>
-      <p>{body}</p>
+      {body && <p>{body}</p>}
       {action}
     </div>
   );

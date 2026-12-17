@@ -1,5 +1,18 @@
 import { useState } from "react";
 import { useStore } from "./store";
+import { navigate, useRoute } from "./router";
+import {
+  addPostToCollection,
+  createCollection,
+  listCollections,
+  listPostCollectionIds,
+  removePostFromCollection,
+  type Collection,
+} from "./lib/collections";
+import { copyPostLink, sharePost } from "./lib/links";
+import { isPostId, reportPost } from "./lib/safety";
+import { useSafetyToggle } from "./lib/useSafety";
+import { distanceLabel } from "./units";
 import { Icon, Sheet } from "./ui";
 import type { IconName } from "./ui";
 
@@ -17,29 +30,132 @@ export function ShareSheet({
   onClose,
   title,
   sponsored,
+  postId,
+  duetsOff,
+  authorId,
+  authorHandle,
+  onNotInterested,
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
   sponsored?: boolean;
+  /** Real post id. Seeded demo videos have none. */
+  postId?: string;
+  duetsOff?: boolean;
+  /** Cook who made the post, for block and mute. */
+  authorId?: string;
+  authorHandle?: string;
+  onNotInterested?: () => void;
 }) {
-  const { toast } = useStore();
+  const { toast, userId, signedIn, blocked, muted } = useStore();
   const [reporting, setReporting] = useState(false);
   const [reason, setReason] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const [collections, setCollections] = useState<Collection[] | null>(null);
+  const [inCollections, setInCollections] = useState<string[]>([]);
+  const [collectionError, setCollectionError] = useState<string | null>(null);
+  const [newName, setNewName] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [busyCollection, setBusyCollection] = useState<string | null>(null);
+  const otherCook = Boolean(authorId) && authorId !== userId;
+  const canSave = signedIn && Boolean(userId) && isPostId(authorId);
+  const toggleSafety = useSafetyToggle(canSave);
 
   const close = () => {
     setReporting(false);
     setReason(null);
+    setPicking(false);
+    setCollectionError(null);
+    setNewName("");
     onClose();
   };
 
+  const loadCollections = async (owner: string, post: string) => {
+    setCollectionError(null);
+    setCollections(null);
+    const [list, held] = await Promise.all([
+      listCollections(owner),
+      listPostCollectionIds(owner, post),
+    ]);
+    setCollectionError(list.error ?? held.error ?? null);
+    setCollections(list.collections);
+    setInCollections(held.ids);
+  };
+
+  const openCollections = () => {
+    if (!postId || !isPostId(postId)) {
+      toast("Collections work on real posts");
+      close();
+      return;
+    }
+    if (!signedIn || !userId) {
+      toast("Sign in to save to a collection");
+      close();
+      return;
+    }
+    setPicking(true);
+    void loadCollections(userId, postId);
+  };
+
+  const toggleCollection = async (collection: Collection) => {
+    if (!postId) return;
+    const held = inCollections.includes(collection.id);
+    setBusyCollection(collection.id);
+    setInCollections((prev) =>
+      held ? prev.filter((id) => id !== collection.id) : [...prev, collection.id]
+    );
+    const { error } = held
+      ? await removePostFromCollection(collection.id, postId)
+      : await addPostToCollection(collection.id, postId);
+    setBusyCollection(null);
+    if (error) {
+      setInCollections((prev) =>
+        held ? [...prev, collection.id] : prev.filter((id) => id !== collection.id)
+      );
+      toast(error);
+      return;
+    }
+    toast(held ? `Removed from ${collection.name}` : `Saved to ${collection.name}`);
+  };
+
+  const createAndAdd = async () => {
+    if (!userId || !postId || !newName.trim()) return;
+    setCreating(true);
+    const { collection, error } = await createCollection(userId, newName);
+    if (error || !collection) {
+      setCreating(false);
+      if (error) setCollectionError(error);
+      return;
+    }
+    const added = await addPostToCollection(collection.id, postId);
+    setCreating(false);
+    if (added.error) {
+      setCollectionError(added.error);
+      return;
+    }
+    setCollections((prev) => [...(prev ?? []), collection]);
+    setInCollections((prev) => [...prev, collection.id]);
+    setNewName("");
+    toast(`Saved to ${collection.name}`);
+  };
+
+  const changeSafety = (kind: "block" | "mute") => {
+    if (!authorId) return;
+    toggleSafety(kind, authorId, authorHandle ?? "this cook");
+    close();
+  };
+
   return (
-    <Sheet open={open} onClose={close} title={reporting ? "Report this video" : "Share"}>
+    <Sheet
+      open={open}
+      onClose={close}
+      title={reporting ? "Report this video" : picking ? "Collections" : "Share"}
+    >
       {reporting ? (
         <div className="report">
-          <p className="muted small">
-            Reports are anonymous. Our moderation team reviews food-safety and harassment reports within 24 hours.
-          </p>
+          <p className="muted small">Anonymous. Reviewed within 24 hours.</p>
           <div className="reason-list">
             {["Not food-related", "Spam or misleading", "Unsafe food handling", "Harassment or hate", "Copyright violation"].map(
               (r) => (
@@ -56,13 +172,77 @@ export function ShareSheet({
           </div>
           <button
             className="btn btn-primary btn-block"
-            disabled={!reason}
-            onClick={() => {
-              toast("Report sent — moderation reviews within 24 hours");
+            disabled={!reason || sending}
+            onClick={async () => {
+              if (!reason) return;
+              if (!postId || !signedIn || !userId) {
+                toast("Report sent");
+                close();
+                return;
+              }
+              setSending(true);
+              const { error } = await reportPost(userId, postId, reason);
+              setSending(false);
+              if (error) {
+                toast(error);
+                return;
+              }
+              toast("Report sent");
               close();
             }}
           >
-            Submit report
+            {sending ? "Sending…" : "Submit report"}
+          </button>
+        </div>
+      ) : picking ? (
+        <div className="collections">
+          <p className="muted small">Private lists. Only you see them.</p>
+          {collectionError && <p className="loc-error">{collectionError}</p>}
+          {collections === null ? (
+            <p className="muted small">Loading your collections…</p>
+          ) : collections.length === 0 ? (
+            <p className="muted small">No collections yet. Make one below.</p>
+          ) : (
+            <div className="share-list">
+              {collections.map((collection) => {
+                const held = inCollections.includes(collection.id);
+                return (
+                  <button
+                    key={collection.id}
+                    className="list-row"
+                    disabled={busyCollection === collection.id}
+                    onClick={() => void toggleCollection(collection)}
+                  >
+                    <Icon name={held ? "check" : "plus"} size={18} />{" "}
+                    {collection.name}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <label className="field">
+            <span>New collection</span>
+            <div className="field-row">
+              <input
+                value={newName}
+                maxLength={40}
+                placeholder="Weeknight dinners"
+                onChange={(e) => setNewName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void createAndAdd();
+                }}
+              />
+              <button
+                className="btn btn-ghost"
+                disabled={!newName.trim() || creating}
+                onClick={() => void createAndAdd()}
+              >
+                {creating ? "Making…" : "Create"}
+              </button>
+            </div>
+          </label>
+          <button className="btn btn-primary btn-block" onClick={close}>
+            Done
           </button>
         </div>
       ) : (
@@ -75,17 +255,36 @@ export function ShareSheet({
                 className="share-target"
                 onClick={() => {
                   if (t.label === "Copy link") {
-                    navigator.clipboard?.writeText(`https://table.app/v/${title.slice(0, 8)}`).catch(() => {});
-                    toast("Link copied");
+                    if (postId) {
+                      void copyPostLink(postId).then((ok) =>
+                        toast(ok ? "Link copied" : "Could not copy the link")
+                      );
+                    } else {
+                      toast("Copy link works on real posts");
+                    }
+                  } else if (t.label === "Send to a friend") {
+                    if (postId) {
+                      void sharePost(postId, title).then((result) => {
+                        if (result === "copied") toast("Link copied");
+                        if (result === "failed") toast("Could not share the link");
+                      });
+                    } else {
+                      toast(t.label);
+                    }
                   } else if (t.label === "Post a duet") {
-                    toast("Duet draft started — record your side-by-side reply");
+                    if (!postId) toast("Duets work on real posts");
+                    else if (duetsOff) toast("Duets are off for this post");
+                    else if (!signedIn) toast("Sign in to make a duet");
+                    else navigate(`duet/${postId}`);
+                  } else if (t.label === "Add to a collection") {
+                    openCollections();
+                    return;
                   } else if (t.label === "Stitch 5 seconds") {
-                    toast("Stitch ready — clip the first 5 seconds");
+                    toast("Stitch ready");
                   } else {
-                    toast(`${t.label} — pick a destination next`);
+                    toast(t.label);
                   }
-                  if (t.label !== "Copy link") close();
-                  else close();
+                  close();
                 }}
               >
                 <span className="share-icon">
@@ -99,6 +298,7 @@ export function ShareSheet({
             <button
               className="list-row"
               onClick={() => {
+                if (postId && onNotInterested) onNotInterested();
                 toast("You'll see fewer videos like this");
                 close();
               }}
@@ -118,14 +318,32 @@ export function ShareSheet({
               <button
                 className="list-row"
                 onClick={() => {
-                  toast("Paid partnership — the creator was compensated by the brand");
+                  toast("Creator was paid by the brand");
                   close();
                 }}
               >
                 <Icon name="tag" size={18} /> About this sponsored video
               </button>
             )}
-            <button className="list-row danger" onClick={() => setReporting(true)}>
+            {otherCook && (
+              <>
+                <button className="list-row" onClick={() => changeSafety("mute")}>
+                  <Icon name="userBlocked" size={18} />{" "}
+                  {authorId && muted[authorId]
+                    ? `Unmute @${authorHandle}`
+                    : `Mute @${authorHandle}`}
+                </button>
+                <button className="list-row" onClick={() => changeSafety("block")}>
+                  <Icon name="lock" size={18} />{" "}
+                  {authorId && blocked[authorId]
+                    ? `Unblock @${authorHandle}`
+                    : `Block @${authorHandle}`}
+                </button>
+              </>
+            )}
+            <button
+              className="list-row danger" onClick={() => setReporting(true)}
+            >
               <Icon name="flame" size={18} /> Report
             </button>
           </div>
@@ -138,15 +356,14 @@ export function ShareSheet({
 const suggestions = ["Williamsburg, Brooklyn", "Chinatown, Manhattan", "Jackson Heights, Queens", "Hoboken, NJ"];
 
 export function LocationSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { location, setCity, useMyLocation } = useStore();
+  const { location, setCity, useMyLocation, locating, prefs } = useStore();
   const [city, setCityInput] = useState(location.label);
+  const [error, setError] = useState<string | null>(null);
 
   return (
     <Sheet open={open} onClose={onClose} title="Your location">
       <div className="loc-sheet">
-        <p className="muted small">
-          TABLE uses your location to rank local spots, nearby creators, and prices. It is never shown on your profile.
-        </p>
+        <p className="muted small">Ranks spots and prices nearby. Never shown on your profile.</p>
         <div className="loc-current">
           <span className="loc-pin">
             <Icon name="pin" size={18} />
@@ -154,7 +371,9 @@ export function LocationSheet({ open, onClose }: { open: boolean; onClose: () =>
           <div>
             <strong>{location.label}</strong>
             <span className="muted small">
-              {location.status === "granted" ? `Within ${location.radiusKm} km` : "Approximate city only"}
+              {location.status === "granted"
+                ? `Within ${distanceLabel(location.radiusKm, prefs.units.distance)}`
+                : "Approximate city only"}
             </span>
           </div>
           <span className={`loc-status ${location.status}`}>
@@ -163,13 +382,16 @@ export function LocationSheet({ open, onClose }: { open: boolean; onClose: () =>
         </div>
         <button
           className="btn btn-primary btn-block"
-          onClick={() => {
-            useMyLocation();
-            onClose();
+          disabled={locating}
+          onClick={async () => {
+            setError(null);
+            setError(await useMyLocation());
           }}
         >
-          <Icon name="pin" size={18} /> Use my current location
+          <Icon name="pin" size={18} /> {locating ? "Asking your browser…" : "Use my current location"}
         </button>
+        {error && <p className="loc-error">{error}</p>}
+        <p className="fine-print">Approximate area only. Never your street address.</p>
         <label className="field">
           <span>Or enter a city</span>
           <div className="field-row">
@@ -207,10 +429,14 @@ export function LocationSheet({ open, onClose }: { open: boolean; onClose: () =>
 }
 
 export function LocationGate() {
-  const { location, useMyLocation, skipLocation, setCity } = useStore();
+  const { location, useMyLocation, skipLocation, setCity, locating } = useStore();
   const [manual, setManual] = useState(false);
   const [city, setCityInput] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const route = useRoute();
 
+  // Settings and the legal pages stay usable before location is set.
+  if (route.name === "settings" || route.name === "legal") return null;
   if (location.status !== "unknown") return null;
 
   return (
@@ -225,21 +451,18 @@ export function LocationGate() {
           <span className="gate-pin p2">🌮</span>
           <span className="gate-pin p3">🍗</span>
         </div>
-        <span className="eyebrow">One thing first</span>
-        <h2>Where are you eating?</h2>
-        <p>
-          TABLE is built around what's actually near you — food trucks, hidden gems, and the creators cooking two
-          neighborhoods over.
-        </p>
+        <span className="eyebrow">Your area</span>
+        <h2>Where do you eat?</h2>
+        <p>Set your area to see spots nearby.</p>
         <ul className="gate-list">
           <li>
-            <Icon name="pin" size={16} /> Local Spots ranked by distance
+            <Icon name="pin" size={16} /> Spots near you
           </li>
           <li>
-            <Icon name="users" size={16} /> Creators and pop-ups near you
+            <Icon name="users" size={16} /> Creators nearby
           </li>
           <li>
-            <Icon name="dollar" size={16} /> Prices that match your city
+            <Icon name="dollar" size={16} /> Prices in your currency
           </li>
         </ul>
         {manual ? (
@@ -259,19 +482,27 @@ export function LocationGate() {
           </div>
         ) : (
           <>
-            <button className="btn btn-primary btn-block" onClick={useMyLocation}>
-              <Icon name="pin" size={18} /> Allow location
+            <button
+              className="btn btn-primary btn-block"
+              disabled={locating}
+              onClick={async () => {
+                setError(null);
+                setError(await useMyLocation());
+              }}
+            >
+              <Icon name="pin" size={18} /> {locating ? "Asking your browser…" : "Allow location"}
             </button>
+            {error && <p className="loc-error">{error}</p>}
             <button className="btn btn-quiet btn-block" onClick={() => setManual(true)}>
               Enter a city instead
             </button>
             <button className="gate-skip" onClick={skipLocation}>
-              Not now — use Brooklyn, NY
+              Not now, use Brooklyn, NY
             </button>
           </>
         )}
         <p className="gate-fine">
-          <Icon name="lock" size={12} /> Approximate location only. You can change or turn this off in Settings.
+          <Icon name="lock" size={12} /> Approximate only. Change it in Settings.
         </p>
       </div>
     </div>

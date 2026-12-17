@@ -53,6 +53,8 @@ export interface Recipe {
 export interface Video {
   id: string;
   poster: string;
+  /** Present only for posts with a real uploaded video; seeds use a still. */
+  videoUrl?: string;
   creatorId: string;
   caption: string;
   tags: string[];
@@ -79,6 +81,16 @@ export interface Video {
   rating?: number;
   badges?: string[];
   sponsored?: boolean;
+  /** Dollars per serving on a real post, from the composer. */
+  pricePerServing?: number;
+  /** Duet: the post this one answers. */
+  parentPostId?: string;
+  /** Real post with comments turned off by its author. */
+  commentsOff?: boolean;
+  /** Seeded video, shown to fill a thin live feed. */
+  demo?: boolean;
+  /** Real post that does not allow duets. */
+  duetsOff?: boolean;
 }
 
 export interface Spot {

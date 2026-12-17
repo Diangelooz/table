@@ -1,10 +1,8 @@
 # TABLE.
 
-A mobile-first, food-first short-video app prototype. Swipe in hungry, leave with a recipe, a place to eat, or a technique you can use.
+A mobile web app for food video. Record a clip, edit it in the app, post it, and see how it does. Swipe in hungry, leave with a recipe, a place to eat, or a technique you can use.
 
-Built as a clickable prototype of the For You feed, the recipe video page, and the Local Spots map — plus the surrounding tabs, saved collections, viewer profile, and inbox.
-
-![Feed](public/media/kfc.jpg)
+React 18 + TypeScript + Vite. Supabase for accounts, posts, follows, comments, notifications and post counters.
 
 ## Run it
 
@@ -14,62 +12,124 @@ npm run dev      # http://localhost:3000
 npm run build    # typecheck + production build
 ```
 
-React 18 + TypeScript + Vite. No UI framework — a small design system in `src/styles.css`, images in `public/media`.
+## What works
+
+- **Accounts.** Email and password, email confirmation, Google sign in, password reset. Profile photo, banner and 3 second avatar video go to Supabase Storage.
+- **Feed.** For You, Following and Nearby. Likes, saves, comments, follows, reports. New posts from Supabase appear at the top.
+- **Camera.** Real recording. Camera switch, torch, timer, review, take a photo.
+- **Editor.** Trim, split, speed, crop, filters, text, music, voiceover, auto captions, transitions, cover frame. Export runs on the device.
+- **Publish.** The clip and cover upload to Storage, a row goes into `posts`, and the post shows in the feed, profile and search.
+- **Notifications.** In app activity for follows, comments and likes, with an unread badge on the Inbox tab. Web push through a service worker and the `send-push` Edge Function. Likes on one post within 20 minutes arrive as one push. Settings hold the push switches and quiet hours.
+- **Analytics.** Views, likes, saves and comments for your posts, plus average watch time, the percent of viewers who finish a clip, and the change against last week. Ranges of 7 days, 30 days and all time, a daily view chart, and your top posts.
+- **Safety.** Report a post from the share sheet. Three reports hide it until review. Cross-device blocks and mutes in Settings, muted words, and a report queue for admins.
+- **Sharing.** Every post has a link that opens the app on that post. With the optional `post-meta` function and two env values, the link also shows a preview card.
+- **Duets.** Answer a post with your own clip. The duet plays on its own page and links back to its parent. A post can turn duets off.
+- **Search.** Real cooks and real posts, with recent searches per account. The signed out demo stays seeded.
+- **Account.** Download your data as JSON, delete the account, and a birth year check at sign up.
+- **Sections and extras.** Recipes, spots, tutorials, challenges, shop and culture pages run on seeded demo content.
+
+## Supabase setup
+
+1. Copy `.env.example` to `.env.local` and fill in `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` and `VITE_VAPID_PUBLIC_KEY`.
+2. Run the SQL files in `supabase/migrations` in order, in the Supabase SQL editor:
+   - `0001_profiles.sql` (profiles, avatars bucket)
+   - `0002_posts.sql` (posts, comments, follows, posts bucket)
+   - `0003_settings.sql` (reports)
+   - `0004_post_events.sql` (views, likes, saves, `post_stats`)
+   - `0005_notifications.sql` (notifications, push subscriptions, Realtime)
+   - `0006_followups.sql` (composer fields, blocks, mutes, duets, watch time, prefs, export)
+3. Set the Auth site URL and add your preview and production URLs as redirect URLs.
+4. Keep email confirmation on if you want confirmed addresses.
+
+### Push notifications
+
+Push needs keys, a deployed function, a webhook and the public key in the app.
+See [SETUP.md](SETUP.md) for the steps in order, and for the test.
+
+Push needs HTTPS and only works after the user allows it. On iPhone it needs
+Add to Home Screen.
 
 ## Try this
 
-The app opens signed out. Sign in with any valid email and a 6+ character password, or create an account — the name you enter becomes your display name. The Apple, Facebook and Google buttons run the same simulated sign-in. Sign out from **Profile → Settings**.
-
-1. **Location** — the first sheet asks where you are. Pick *Allow location* to see Local Spots re-rank, or enter a city.
-2. **For You** — swipe/scroll vertically, double-tap to like (heart burst), single-tap to pause, **swipe left for the creator's profile**. The creator's avatar and follow plus sit at the top of the right rail, the location sits beside `@handle`, and a long caption collapses to one line with a chevron to expand it. The feed is **live-personalized**: liking, saving or following re-ranks the next videos and updates the "Tuned: …" chip. Tap the chip to open **Your For You** and see the actual signals.
-3. **Recipe page** — tap the **Recipe** pill on the Korean chicken video. Change servings and watch quantities scale, check off ingredients, open **Grocery list**, save to the recipe box.
-4. **Local** — the Local tab, the storefront pin in the Home header, or a video's location pill. Toggle **Map/List**, filter by distance/price/cuisine/open now, tap a pin, save a place, open its detail.
-5. **Profile** — five centered icon tabs: video, lock, repost, bookmark, heart (Videos, Private, Reposts, Favorites, Likes). Likes are private by default with a "Make public" toggle. **Favorites** opens a thin category rail — Posts, Playlists, Recipes, Spots, Shop — with counts and the merged grocery list inside Recipes. **Edit profile** supports avatar photo / 3-second video / GIF, banner color picker or image, display name (7-day cooldown), username (30-day cooldown), copyable profile link, bio (200), pronouns, and links.
-6. **Inbox** (bottom tab) — direct messages, **message requests** from people you don't follow back, and **Activity & new followers**. Activity has a top-right filter for **verified accounts** and **10k+ followers**. **Creator tools** holds **Analytics** (unlocks at 100 followers) and **Monetization** (1,000 followers + 18+ age verification). Verify your age in the sheet to turn monetization on.
-7. **Create** — bottom `+`: choose a clip, caption it, tag cuisine/diet/price, attach a recipe/spot/product, toggle a paid partnership, publish. Your post appears at the top of For You and in Profile.
-
-Everything persists in `localStorage` — likes, saves, follows, grocery checks, theme, location, posts, likes privacy and profile edits.
-
-Also worth clicking: the report flow (share → Report), comments, the recipe box/merged grocery list in **Profile → Favorites → Recipes**, the leaderboard and submission flow in **Challenges**, the sponsored/affiliate labels in **Shop**, and **Only you can see your likes** in Profile → Likes.
-
-## Deliverables
-
-- [User flow & screen list](docs/01-user-flow-and-screens.md) — roles, core loop, **seven** end-to-end flows, 51-screen inventory, viewer-first account model
-- [Data model](docs/02-data-model.md) — entities, ERD, Postgres DDL, indexes, feed-ranking inputs, privacy
-- [Tech stack & MVP roadmap](docs/03-tech-stack-and-mvp-roadmap.md) — recommended stack, architecture, video cost model, 24-week plan, risks
+1. **Create.** Tap `+`, allow the camera, record, and edit the clip. Try a voiceover, captions and a cover frame.
+2. **Post.** Add a caption, a cuisine and a price, then Post. The clip is in the feed.
+3. **Activity.** Follow a cook from their profile, comment on a post, and check Inbox.
+4. **Analytics.** Open your own post, wait two seconds, then open Inbox, Creator tools, Analytics.
+5. **Recipe page.** Tap the **Recipe** pill, change servings, check off ingredients, open the grocery list.
+6. **Local.** Open the Local tab, toggle Map and List, filter by distance, price, cuisine and open now.
+7. **Profile.** Edit your name, photo and banner. The five tabs are Videos, Private, Reposts, Favorites and Likes.
 
 ## Project map
 
 ```
 src/
-  App.tsx              shell, hash routing, bottom nav, toasts
+  App.tsx              shell, hash routing, bottom nav, unread badge
   router.ts            tiny hash router
-  store.tsx            persisted state (likes, saves, follows, profile, gates, theme, posts)
+  store.tsx            persisted state (session, likes, saves, follows, profile, posts, prefs)
   personalize.ts       taste signals and feed ranking
-  data.ts              seeded creators, videos, recipes, spots, tutorials, challenges, culture, shop
+  data.ts              seeded creators, videos, recipes, spots, tutorials, challenges, shop
+  settings.ts          notification switches and device prefs
   types.ts             shared domain types
   ui.tsx               icons, avatars, chips, sheets, headers, empty states
-  sheets.tsx           share/report, location gate, location picker
-  styles.css           design system + all screens
+  sheets.tsx           share, report, location
+  styles.css           design system and all screens
+  lib/
+    supabase.ts        client and env checks
+    content.ts         posts, comments, follows
+    profile.ts         profile reads and writes
+    media.ts           image, avatar and post uploads
+    analytics.ts       post events and counters
+    notifications.ts   notification list, unread count, realtime hook
+        push.ts             service worker, permission, subscription
+    account.ts          export, delete, age check, push prefs
+    safety.ts           blocks, mutes, reports
+    rank.ts             ranking for real posts, not interested
+    links.ts            post links and share
+    upload.ts           upload queue with retry
+    geo.ts             location and distance
+    clip.ts            canvas and audio render for export
+    reviewDraft.ts     review take kept in IndexedDB
+    cameraIntent.ts    arms the camera for the + button
+  editor/              ClipEditor, timeline, panels, captions, drafts
   screens/
-    Auth.tsx           sign in / create account gate
-    Feed.tsx           For You / Following / Nearby, personalization panel, comments
+    Auth.tsx           sign in, create account, reset password
+    Feed.tsx           For You, Following, Nearby, comments, share
     RecipeVideo.tsx    video detail, recipe card, servings, grocery
-    Spots.tsx          Local map + list + filters + spot detail
-    Sections.tsx       8 content sections + product/culture detail
-    Profile.tsx        viewer profile tabs, saved category rail, likes privacy, settings
-    EditProfile.tsx    avatar media, banner, name/handle cooldowns, bio, pronouns, links
-    Inbox.tsx          DMs, message requests, activity filters, analytics (100+), monetization (1k+ & 18+), age check
-    Create.tsx         upload, tags, attachments, disclosure, publish
-docs/                  the three written deliverables
+    Spots.tsx          Local map, list, filters, spot detail
+    Sections.tsx       content sections, product and culture detail
+    Profile.tsx        profile tabs, saved rail, settings
+    EditProfile.tsx    avatar, banner, name and handle cooldowns, bio, links
+    Inbox.tsx          activity, new followers, creator tools
+    Analytics.tsx      real post numbers, ranges, chart, top posts
+    Create.tsx         pick, edit, review, publish, drafts
+    Recorder.tsx       camera, review, voiceover, use this clip
+        Search.tsx          real cooks and posts, recent queries
+    PostPage.tsx        one post, comments, watch time, share
+    Duet.tsx            duet hub for a post
+    Reports.tsx         admin report queue
+    Blocked.tsx         blocked accounts, muted accounts and words
+    AgeGate.tsx         birth year check
+    Settings.tsx       account, notifications, privacy, units, help
+    Legal.tsx          terms, privacy, guidelines
+public/
+  sw.js                service worker for web push
+  media/               images used by the seeded screens
+supabase/
+  migrations/          0001 to 0006
+  functions/send-push/ Edge Function that sends web push
+  functions/post-meta/ Edge Function that builds link previews
+docs/                  user flows, data model, roadmap
 ```
 
-## Prototype limitations
+## Limits
 
-- **Video is faked.** Stills with a slow push-in, a simulated progress bar, and pause/play — no streaming, no audio. Production uses Mux HLS or `expo-video`.
-- **Location is simulated.** No device permission or geolocation; granting sets a demo location.
-- **Media capture is simulated.** Avatars and banners are picked from seeded images; no camera, GIF encoder, or real 3-second clip.
-- **Age verification is a date check**, not an ID check; payouts are not implemented.
-- **No backend.** All state is local; seeding is static; uploads are not processed.
-- **Analytics, monetization numbers, and search results are seeded**, though filters, saves, personalization and eligibility gates work for real.
-- **Not built:** real authentication (email sign-in and the Apple/Facebook/Google buttons are simulated), notifications list, moderation center, camera recording, and real trim.
+- **No video processing.** The file goes to Storage as recorded, up to 180 seconds and 100 MB. There is no transcode, and a broken upload must start again, though it retries three times on its own.
+- **Counters are real, ranking is simple.** Views, likes, saves, shares and comments come from `post_events`. The order uses a readable score, not a model. Seeded videos still rank on local taste.
+- **The composer saves the form.** Caption, cuisine, diets, recipe, product, brand, price, sponsored label, comments off, duets off, cover, clip and place all go into the post. Exact coordinates are missing, so Nearby uses the place name.
+- **Moderation is a queue.** Three reports hide a post until an admin acts. Blocks and mutes are per account and filter the feed, comments and search. Nothing scans video or words.
+- **Analytics is simple.** A view counts after 2 seconds on screen. Watch time counts while the clip plays. No traffic sources or cities.
+- **Watch time needs one more read.** Average watch and finish percent come from `post_watch`, so they stay empty until people watch.
+- **Seeded screens.** Spots, challenges, shop, culture, tutorials and the signed out feed are demo data.
+- **Age check is a birth year.** It blocks under 13 and stores the year, not a date. Payouts and monetization are not real.
+- **Push depends on setup.** No VAPID keys or no deployed function means the app says push is not set up. Quiet hours compare the UTC hour, so other zones are shifted.
+- **Duets are linked posts.** They are not recorded side by side; the duet plays as its own clip.
